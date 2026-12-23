@@ -1,0 +1,4 @@
+config.toml
+runs/
+__pycache__/
+.env

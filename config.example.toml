@@ -1,0 +1,41 @@
+# Copy to config.toml (git-ignored) and edit. ISSUE_TRIAGE_CONFIG points to another file.
+
+[github]
+# Accounts and organisations to scan. `gh` must be able to read them.
+owners = ["your-login", "your-org"]
+# Repositories that are never listed, as "owner/name".
+skip = []
+# Days a closed issue stays in the similarity index.
+closed_days = 90
+
+[clones]
+# Local clones are looked up at <root>/<owner>/<name>.
+root = "~/src"
+
+[clones.paths]
+# Exceptions, for clones that live elsewhere (a bare repository works too).
+# "your-org/legacy" = "~/mirrors/legacy.git"
+
+[model]
+# Any OpenAI-compatible chat endpoint.
+url = "http://127.0.0.1:8080/v1"
+name = "local-model"
+# Name of the environment variable holding the API key, if the endpoint needs one.
+api_key_env = ""
+# Extra fields merged into every request. This one turns thinking off on llama.cpp and vLLM
+# templates that support it. Use {} for an endpoint that rejects unknown fields.
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[embeddings]
+# Optional. Leave url empty to triage without the similar-issues section.
+url = ""
+name = "embeddinggemma"
+api_key_env = ""
+# Prepended to every text. This is the sentence-similarity prompt of EmbeddingGemma.
+prefix = "task: sentence similarity | query: "
+# Score from which similar.py flags a probable duplicate. It depends on the embedding model.
+duplicate_threshold = 0.92
+
+[output]
+runs_dir = "runs"
+index_db = "~/.local/share/issue-triage/similar.sqlite"
