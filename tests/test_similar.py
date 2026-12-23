@@ -12,7 +12,7 @@ import similar
 WORDS = ["button", "latency", "mail", "invoice", "audio", "chart"]
 
 
-def ticket(repo, n, title, body="", state="open", updated="2026-12-01T10:00:00Z", closed=None):
+def issue(repo, n, title, body="", state="open", updated="2026-12-01T10:00:00Z", closed=None):
     return {"number": n, "title": title, "body": body, "state": state, "updatedAt": updated,
             "closedAt": closed or "0001-01-01T00:00:00Z", "repository": {"nameWithOwner": repo},
             "url": f"https://github.com/{repo}/issues/{n}"}
@@ -29,7 +29,7 @@ class Base(unittest.TestCase):
         self.patch_embed(self.fake_embed)
         self.db = similar.open_db()
         self.addCleanup(self.db.close)
-        self.tickets = []
+        self.issues = []
 
     def patch_embed(self, function):
         patch = mock.patch.object(similar, "embed", function)
@@ -47,7 +47,7 @@ class Base(unittest.TestCase):
         return out
 
     def source(self, owner, extra):
-        return list(self.tickets)
+        return list(self.issues)
 
     def numbers(self):
         return [r[0] for r in self.db.execute("select number from issues")]
@@ -55,37 +55,37 @@ class Base(unittest.TestCase):
 
 class Update(Base):
     def test_incremental_by_updated_at(self):
-        self.tickets = [ticket("o/a", 1, "Broken button"), ticket("o/a", 2, "Audio latency")]
+        self.issues = [issue("o/a", 1, "Broken button"), issue("o/a", 2, "Audio latency")]
         self.assertEqual(similar.update(False, self.db, self.source)[0], 2)
         self.assertEqual(self.embedded, 2)
         self.assertEqual(similar.update(False, self.db, self.source)[0], 0)      # nothing changed
-        self.tickets[0] = ticket("o/a", 1, "Broken button", updated="2026-12-02T10:00:00Z")   # same text
+        self.issues[0] = issue("o/a", 1, "Broken button", updated="2026-12-02T10:00:00Z")   # same text
         self.assertEqual(similar.update(False, self.db, self.source)[0], 1)
         self.assertEqual(self.embedded, 2)                                        # the vector is reused
-        self.tickets[0] = ticket("o/a", 1, "Broken mail button", updated="2026-12-03T10:00:00Z")
+        self.issues[0] = issue("o/a", 1, "Broken mail button", updated="2026-12-03T10:00:00Z")
         similar.update(False, self.db, self.source)
         self.assertEqual(self.embedded, 3)
 
     def test_old_closed_issue_ignored(self):
         old = (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()
         recent = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-        self.tickets = [ticket("o/a", 1, "Old", state="closed", closed=old),
-                        ticket("o/a", 2, "Recent", state="closed", closed=recent)]
+        self.issues = [issue("o/a", 1, "Old", state="closed", closed=old),
+                        issue("o/a", 2, "Recent", state="closed", closed=recent)]
         similar.update(True, self.db, self.source)
         self.assertEqual(self.numbers(), [2])
 
     def test_vanished_open_issue_removed_on_full_update(self):
-        self.tickets = [ticket("o/a", 1, "A"), ticket("o/a", 2, "B")]
+        self.issues = [issue("o/a", 1, "A"), issue("o/a", 2, "B")]
         similar.update(True, self.db, self.source)
-        self.tickets = [ticket("o/a", 2, "B")]
+        self.issues = [issue("o/a", 2, "B")]
         similar.update(True, self.db, self.source)
         self.assertEqual(self.numbers(), [2])
 
     def test_endpoint_down_keeps_the_index(self):
-        self.tickets = [ticket("o/a", 1, "Button")]
+        self.issues = [issue("o/a", 1, "Button")]
         similar.update(True, self.db, self.source)
         self.patch_embed(down)
-        self.tickets = [ticket("o/a", 1, "Button", updated="2026-12-09T00:00:00Z"), ticket("o/a", 3, "New mail")]
+        self.issues = [issue("o/a", 1, "Button", updated="2026-12-09T00:00:00Z"), issue("o/a", 3, "New mail")]
         with self.assertRaises(similar.Unavailable):
             similar.update(False, self.db, self.source)
         self.assertEqual(self.numbers(), [1])
@@ -97,10 +97,10 @@ class Update(Base):
 class Closest(Base):
     def setUp(self):
         super().setUp()
-        self.tickets = [ticket("o/a", 1, "Broken button"), ticket("o/a", 2, "Button does nothing"),
-                        ticket("o/b", 3, "Chart button", state="closed",
+        self.issues = [issue("o/a", 1, "Broken button"), issue("o/a", 2, "Button does nothing"),
+                        issue("o/b", 3, "Chart button", state="closed",
                                closed=datetime.now(timezone.utc).isoformat()),
-                        ticket("o/a", 4, "Invoice sent twice")]
+                        issue("o/a", 4, "Invoice sent twice")]
         similar.update(True, self.db, self.source)
 
     def test_order_and_exclusion(self):
@@ -133,7 +133,7 @@ class Command(Base):
         return code, out.getvalue()
 
     def test_probable_duplicate_in_the_targeted_repository_only(self):
-        self.tickets = [ticket("o/a", 1, "Broken button"), ticket("o/b", 2, "Broken button")]
+        self.issues = [issue("o/a", 1, "Broken button"), issue("o/b", 2, "Broken button")]
         similar.update(True, self.db, self.source)
         code, out = self.run_command("Broken button", "x", "--repo", "o/a")
         self.assertEqual(code, 0)
@@ -146,7 +146,7 @@ class Command(Base):
         self.assertEqual(self.run_command("Button")[0], 2)
 
     def test_endpoint_down_exit_2(self):
-        self.tickets = [ticket("o/a", 1, "Broken button")]
+        self.issues = [issue("o/a", 1, "Broken button")]
         similar.update(True, self.db, self.source)
         self.patch_embed(down)
         self.assertEqual(self.run_command("Button")[0], 2)
