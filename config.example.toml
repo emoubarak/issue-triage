@@ -13,7 +13,8 @@ closed_days = 90
 root = "~/src"
 
 [clones.paths]
-# Exceptions, for clones that live elsewhere (a bare repository works too).
+# Exceptions, for clones that live elsewhere. A bare repository works only if it has remote-tracking
+# branches and origin/HEAD (a plain `git clone --bare` or `--mirror` does not).
 # "your-org/legacy" = "~/mirrors/legacy.git"
 
 [model]

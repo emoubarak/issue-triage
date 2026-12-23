@@ -176,6 +176,8 @@ def triage_issue(repo, d, n, out):
     t, shas, text = build_dossier(repo, d, n)
     (out / f"{n}.dossier.md").write_text(text)
     v, usage, model = ask(SYSTEM, text)
+    if v.get("verdict") not in VERDICTS:   # it would fit no group of the queue
+        raise RuntimeError(f"unexpected verdict: {str(v.get('verdict'))[:60]!r}")
     res = {"n": n, "title": t["title"], "commits": shas, "verdict": v, "model": model, "usage": [usage]}
     if v.get("verdict") in CLOSING and int(v.get("close_score", 0)) >= 60:
         counter, usage, _ = ask(COUNTER, f"{text}\n\n# Opinion of the first auditor\n{json.dumps(v)}", 600)
@@ -205,6 +207,19 @@ def list_issues(repo):
         sys.exit(1)
 
 
+def fetch(d):
+    """Refresh the clone. Without origin/HEAD every lookup would come back empty and look like "nothing was done"."""
+    try:
+        sh(["git", "fetch", "-q"], d, check=True)
+    except RuntimeError as ex:
+        print(f"WARNING git fetch failed, the code read may be out of date ({str(ex)[:200]})", flush=True)
+    try:
+        sh(["git", "rev-parse", "--verify", "-q", "origin/HEAD"], d, check=True)
+    except RuntimeError:
+        sys.exit(f"ERROR {d}: origin/HEAD does not resolve. In a clone of the GitHub repository, run: "
+                 "git remote set-head origin -a")
+
+
 def print_line(res):
     v = res.get("verdict", {})
     print(f"#{res['n']:<5} {v.get('verdict', 'ERROR'):<12} {v.get('close_score', '-'):>3} "
@@ -223,7 +238,7 @@ def main():
     d = os.path.expanduser(o.dir) if o.dir else config.clone_path(o.repo)
     if not os.path.isdir(d):
         a.error(f"no local clone at {d}")
-    sh(["git", "fetch", "-q"], d)
+    fetch(d)
     warning = similar.refresh()   # if it fails, dossiers simply have no neighbours
     if warning:
         print(f"WARNING {warning}", flush=True)

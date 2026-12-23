@@ -19,7 +19,7 @@ point it at judges, and a person decides. Nothing is written to GitHub.
 
 ## Requirements
 
-- Linux or macOS with bash (tested on Linux)
+- Linux with bash (not tested elsewhere)
 - Python 3.11 or later
 - git
 - [GitHub CLI](https://cli.github.com/) (`gh`), logged in

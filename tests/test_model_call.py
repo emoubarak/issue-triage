@@ -40,5 +40,23 @@ class ModelCall(unittest.TestCase):
             triage.read_json("no json")
 
 
+class Verdict(unittest.TestCase):
+    def test_unknown_verdict_is_an_error_not_a_lost_issue(self):
+        out = use_config(self)
+        with mock.patch.object(triage, "build_dossier", return_value=({"title": "t"}, [], "dossier")), \
+             mock.patch.object(triage, "ask", return_value=({"verdict": "Done"}, {}, "m")):
+            res = triage._safe("o/a", str(out), 1, out)
+        self.assertIn("unexpected verdict", res["error"])
+        self.assertFalse((out / "1.json").exists())
+
+
+class Clone(unittest.TestCase):
+    def test_clone_without_origin_head_stops(self):
+        with mock.patch.object(triage, "sh", side_effect=["", RuntimeError("unknown revision")]):
+            with self.assertRaises(SystemExit) as stop:
+                triage.fetch("/clone")
+        self.assertIn("origin/HEAD", str(stop.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

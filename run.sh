@@ -13,7 +13,7 @@ main() {
     [[ -z $repo || $repo == \#* ]] && continue
     python3 triage.py --repo "$repo" --dir "$dir" --day "$day" </dev/null || failed+=("$repo $dir")
   done <<<"$list"
-  for entry in "${failed[@]}"; do
+  for entry in ${failed[@]+"${failed[@]}"}; do
     read -r repo dir <<<"$entry"
     echo "retrying $repo"
     python3 triage.py --repo "$repo" --dir "$dir" --day "$day" </dev/null || echo "ERROR $repo: not triaged"
