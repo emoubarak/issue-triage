@@ -31,21 +31,30 @@ def save():
 def view(pr):
     message = subprocess.run(["git", "-C", world["bare"], "log", "-1", "--format=%s%n%n%b", head(pr["headRefName"])],
                              capture_output=True, text=True, check=True).stdout.split("\n", 2)
-    return {**pr, "headRefOid": head(pr["headRefName"]), "number": 7, "title": "t", "baseRefName": "main",
-            "comments": [], "reviews": [], "commits": [{"messageHeadline": message[0], "messageBody": message[2]}],
-            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "statusCheckRollup": [], "files": []}
+    return {"number": 7, "title": "t", "baseRefName": "main", "comments": [], "reviews": [], "files": [],
+            "commits": [{"messageHeadline": message[0], "messageBody": message[2]}], "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN", "statusCheckRollup": [], "headRefOid": head(pr["headRefName"]), **pr,
+            **world.get("view", {})}
 
 
 verb = args[:2]
+if " ".join(verb) in world.get("fail", []):
+    sys.exit("HTTP 405: refused by the test")
 if verb == ["repo", "view"]:
     if world["visibility"] is None:
         sys.exit("HTTP 404: Not Found")
     print(world["visibility"])
 elif verb == ["issue", "view"]:
     print(json.dumps({"title": "add returns the wrong sum", "body": "add(2, 2) gives 5", "state": world["issue"],
-                      "updatedAt": "2000-01-01T00:00:00Z"}))
+                      "updatedAt": world.get("updated", "2000-01-01T00:00:00Z")}))
 elif verb == ["issue", "list"]:
-    print("[]")
+    print(json.dumps(world.get("issues", [])))
+elif args[:2] == ["api", "user"]:
+    print("acme")
+elif args[:2] == ["api", "user/orgs"]:
+    print("")
+elif verb == ["repo", "list"]:
+    print(json.dumps(world.get("repos", [])))
 elif verb == ["pr", "list"]:
     print(json.dumps([view(p) for p in world["prs"] if p["state"] == "OPEN"]))
 elif verb == ["pr", "view"]:
