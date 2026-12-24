@@ -23,7 +23,7 @@ def last_run():
             continue
         p, day = runs[-1], f.stem.removeprefix("loop-")
         end = re.search(r"(?m)^- end at (\d\d:\d\d)", text[p.end():])
-        return {"start": f"{day}T{p[3]}", "running": not end, "end": f"{day}T{end[1]}" if end else None}
+        return {"started": f"{day}T{p[3]}", "running": not end, "ended": f"{day}T{end[1]}" if end else None}
     return None
 
 
@@ -43,7 +43,11 @@ def collect(asked=()):
         if why is None and settings.hidden(full):
             why = "hidden"
         k, cfg = known.get(f, (None, {}))
-        out[full] = {"on": why is None, "reason": why, "locked": why == "never",
+        lists = ("never", "exclude_repos", "exclude_orgs")          # without the switches of the choices file
+        _, repos_off, orgs_off = ({x.lower() for x in settings.loop()[name]} for name in lists)
+        default_off = ("hidden" if settings.hidden(full) else "never" if f in settings.never() else
+                       "excluded" if f in repos_off else "excluded organisation" if f.split("/")[0] in orgs_off else None)
+        out[full] = {"on": why is None, "reason": why, "default_off": default_off, "locked": why == "never",
                      "choice": "on" if f in on_switch else "off" if f in off_switch else None, "known": k is not None,
                      "source": "manual" if f in hand else "discovered" if k else None, "added": cfg.get("added"),
                      "test": bool(cfg.get("test")), "manual_merge": bool(cfg.get("manual_merge")),
@@ -56,8 +60,8 @@ def collect(asked=()):
             continue
         rejected += when >= week and v.get("status") == "rejected"
     return {"repos": out, "loop": {"last_run": last_run(), "candidates": len(ready),
-                                   "next": [f"{e['repo']}#{e['n']}" for e in ready][:20],
-                                   "rejected_7_days": rejected, "repos": sum(r["on"] for r in out.values())}}
+                                   "candidate_list": [f"{e['repo']}#{e['n']}" for e in ready][:20],
+                                   "week": {"rejected": rejected}, "repos": sum(r["on"] for r in out.values())}}
 
 
 def main():
