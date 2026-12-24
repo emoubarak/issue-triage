@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""State of the fix loop as JSON, for a dashboard. Read only.
+
+    status.py < repos.json      (optional JSON list of "owner/name" to describe)
+"""
+import json
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import config  # noqa: E402
+from loop import settings, state  # noqa: E402
+
+
+def last_run():
+    for f in reversed(sorted(config.runs_dir().glob("loop-20*.md"))[-2:]):
+        text = f.read_text(errors="replace")
+        runs = list(re.finditer(r"(?m)^## Run of (\d\d)/(\d\d) (\d\d:\d\d)", text))
+        if not runs:
+            continue
+        p, day = runs[-1], f.stem.removeprefix("loop-")
+        end = re.search(r"(?m)^- end at (\d\d:\d\d)", text[p.end():])
+        return {"start": f"{day}T{p[3]}", "running": not end, "end": f"{day}T{end[1]}" if end else None}
+    return None
+
+
+def collect(asked=()):
+    everything, repos = state.load(), settings.repositories()
+    hand = {k.lower() for k in settings.read_json(settings.files()[0], {})}
+    known = {k.lower(): (k, v) for k, v in repos.items()}
+    ready = state.candidates(everything, repos)
+    per = {}
+    for e in ready:
+        per[e["repo"].lower()] = per.get(e["repo"].lower(), 0) + 1
+    on_switch, off_switch = settings._pair("loop", "on", "off")
+    out = {}
+    for full in asked or repos:
+        f = full.lower()
+        why = settings.excluded(full)
+        if why is None and settings.hidden(full):
+            why = "hidden"
+        k, cfg = known.get(f, (None, {}))
+        out[full] = {"on": why is None, "reason": why, "locked": why == "never",
+                     "choice": "on" if f in on_switch else "off" if f in off_switch else None, "known": k is not None,
+                     "source": "manual" if f in hand else "discovered" if k else None, "added": cfg.get("added"),
+                     "test": bool(cfg.get("test")), "manual_merge": bool(cfg.get("manual_merge")),
+                     "candidates": per.get(f, 0)}
+    week, rejected = time.time() - 7 * 86400, 0
+    for v in everything.values():
+        try:
+            when = datetime.fromisoformat(v.get("when") or "").timestamp()
+        except ValueError:
+            continue
+        rejected += when >= week and v.get("status") == "rejected"
+    return {"repos": out, "loop": {"last_run": last_run(), "candidates": len(ready),
+                                   "next": [f"{e['repo']}#{e['n']}" for e in ready][:20],
+                                   "rejected_7_days": rejected, "repos": sum(r["on"] for r in out.values())}}
+
+
+def main():
+    asked = []
+    if not sys.stdin.isatty():
+        try:
+            asked = json.load(sys.stdin)
+        except ValueError:
+            pass
+    json.dump(collect(asked), sys.stdout)
+    print()
+
+
+if __name__ == "__main__":
+    main()
