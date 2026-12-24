@@ -3,6 +3,7 @@ and the loop would fix and merge whatever it asks for. An unknown visibility ski
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -95,7 +96,9 @@ def repositories():
     out = read_json(hand, {})
     known = {k.lower() for k in out}
     out.update({k: v for k, v in read_json(auto, {}).items() if k.lower() not in known})
-    return {k: v for k, v in out.items() if writes.is_private(k)}
+    with ThreadPoolExecutor(8) as pool:          # one GitHub question per repository
+        private = list(pool.map(writes.is_private, out))
+    return {k: v for (k, v), yes in zip(out.items(), private) if yes}
 
 
 def clone_of(repo, cfg):
