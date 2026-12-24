@@ -2,7 +2,7 @@
 
 Triage of the open GitHub issues of several accounts and organisations against the current code, for a developer or a
 small team whose backlog has drifted from what is already merged. A script collects the evidence, a language model you
-point it at judges, and a person decides. Nothing is written to GitHub.
+point it at judges, and a person decides. Triage writes nothing to GitHub; closing is a separate, optional step that is off by default.
 
 ## Features
 
@@ -70,6 +70,17 @@ answers, then runs `run.sh`. Part of its output (the answers are canned, the for
   Counter-argument (keep): No test covers the negative case.
 ```
 
+## Closing issues (optional)
+
+```sh
+python3 close.py     # dry run: lists what would be closed
+ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 python3 close.py
+```
+
+`close.py` closes the issues whose latest triage is `closable`, if they are still open, unchanged since that triage and
+never closed by it before. Each GitHub write has its own variable, both unset by default:
+`ISSUE_TRIAGE_ALLOW_COMMENT` and `ISSUE_TRIAGE_ALLOW_CLOSE`. `run.sh` does not call it.
+
 ## Tests
 
 ```sh
@@ -87,8 +98,8 @@ relying on it.
   machine, and each verdict can be checked against a file on disk.
 - **Two passes for closing.** An issue is marked `closable` only if the first pass says done, obsolete or duplicate with
   a score of 80 or more and the second pass finds no reason to keep it. A wrong close costs more than a missed one.
-- **A person closes.** The tool has no write path to GitHub. Disputed items are listed apart, to be read by a person,
-  with a stronger model if wanted: the tool does not call one.
+- **A person closes, unless you say otherwise.** All GitHub writes go through `writes.py` and are off by default.
+  Disputed items are never closed: they are listed apart, to be read by a person, with a stronger model if wanted.
 - **Files instead of a service.** Runs are folders of Markdown and JSON, the index is one SQLite file. A scheduler is
   whatever you already use.
 - **Transient and persistent errors are separated.** A dropped connection is retried and gets a second pass at the end
