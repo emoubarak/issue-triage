@@ -89,13 +89,19 @@ class OnlyOneWriter(unittest.TestCase):
 
     def test_no_github_write_outside_the_gate(self):
         verbs = {"comment", "close", "merge", "create", "edit", "push", "delete", "reopen"}
-        for f in common.ROOT.glob("*.py"):
-            if f.name == "writes.py":
+        files = [f for f in common.ROOT.rglob("*.py") if f.relative_to(common.ROOT).parts[0] not in ("tests", "bin")]
+        self.assertIn(common.ROOT / "loop" / "review.py", files)
+        for f in files:
+            if f == common.ROOT / "writes.py":
                 continue
             for node in ast.walk(ast.parse(f.read_text())):
-                if not isinstance(node, ast.List):
+                if isinstance(node, ast.List):
+                    values = node.elts
+                elif isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("git", "gh"):
+                    values = [ast.Constant("git"), *node.args]
+                else:
                     continue
-                words = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                words = [e.value for e in values if isinstance(e, ast.Constant) and isinstance(e.value, str)]
                 if words and words[0] in ("gh", "git"):
                     self.assertFalse(verbs & set(words), f"{f.name}:{node.lineno}: {words}")
 
