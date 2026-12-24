@@ -37,6 +37,10 @@ prefix = "task: sentence similarity | query: "
 # Score from which similar.py flags a probable duplicate. It depends on the embedding model.
 duplicate_threshold = 0.92
 
+[close]
+# Repositories close.py may close issues in, as "owner/name". Empty: none.
+repos = []
+
 [output]
 runs_dir = "runs"
 index_db = "~/.local/share/issue-triage/similar.sqlite"

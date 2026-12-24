@@ -4,9 +4,9 @@
     close.py            # dry run: print what would be closed
     ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 close.py
 
-An issue is closed only if its latest triage says closable (both passes agree), it is still open, it was not updated
-since that triage, and this tool never closed it before (reopening an issue is final). Repositories listed in
-[github] skip are left alone. Without ISSUE_TRIAGE_ALLOW_CLOSE nothing is written.
+Only repositories listed in [close] repos are touched. An issue there is closed only if its latest triage says closable (both passes agree), it is still open, it was not updated
+since that triage, and it is not in <runs_dir>/closed.json: what this tool closed, so reopening an issue is final.
+Add keys there for issues it must never close. Without ISSUE_TRIAGE_ALLOW_CLOSE nothing is written.
 """
 import json
 import sys
@@ -50,12 +50,12 @@ def close_all(runs, say=print):
     """Return the keys ("owner/name#n") that were closed."""
     ledger_file = runs / "closed.json"
     ledger = json.loads(ledger_file.read_text()) if ledger_file.exists() else {}
-    skip = {r.lower() for r in config.load()["github"]["skip"]}
+    listed = {r.lower() for r in config.load()["close"]["repos"]}
     live = writes.allowed("close")
     closed = []
     for (repo, n), (result, triaged) in sorted(latest_closable(runs).items()):
         key = f"{repo}#{n}"
-        if repo.lower() in skip or key in ledger:
+        if repo.lower() not in listed or key in ledger:
             continue
         try:
             issue = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json",

@@ -13,6 +13,7 @@ DEFAULTS = {
               "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}},
     "embeddings": {"url": "", "name": "embeddinggemma", "api_key_env": "",
                    "prefix": "task: sentence similarity | query: ", "duplicate_threshold": 0.92},
+    "close": {"repos": []},
     "output": {"runs_dir": "runs", "index_db": "~/.local/share/issue-triage/similar.sqlite"},
 }
 

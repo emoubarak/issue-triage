@@ -1,4 +1,5 @@
 """Closing module: off by default, and the guards around each close. gh is replaced, nothing leaves the machine."""
+import ast
 import json
 import os
 import time
@@ -15,7 +16,7 @@ import writes
 
 class Close(unittest.TestCase):
     def setUp(self):
-        common.use_config(self, github={"skip": ["acme/skipped"]})
+        common.use_config(self, close={"repos": ["acme/shop"]})
         self.runs = config.runs_dir()
         self.calls, self.said = [], []
         self.state, self.updated = "OPEN", "2000-01-01T00:00:00Z"
@@ -73,7 +74,7 @@ class Close(unittest.TestCase):
         os.environ["ISSUE_TRIAGE_ALLOW_CLOSE"] = "1"
         self.triaged(1, age=100)
         self.triaged(1, closable=False, day="2026-01-02")   # newer triage says no
-        self.triaged(2, repo="acme_skipped")
+        self.triaged(2, repo="acme_unlisted")
         self.assertEqual(self.run_close(), [])
         self.triaged(3)
         self.updated = datetime.now(timezone.utc).replace(year=2100).isoformat()
@@ -84,14 +85,19 @@ class Close(unittest.TestCase):
 
 
 class OnlyOneWriter(unittest.TestCase):
+    """Every gh or git command written as a list, on one line or several, is read from the syntax tree."""
+
     def test_no_github_write_outside_the_gate(self):
-        verbs = ('"comment"', '"close"', '"merge"', '"create"', '"edit"', '"push"')
+        verbs = {"comment", "close", "merge", "create", "edit", "push", "delete", "reopen"}
         for f in common.ROOT.glob("*.py"):
             if f.name == "writes.py":
                 continue
-            for line in f.read_text().splitlines():
-                if '"gh"' in line or '"git"' in line:
-                    self.assertFalse(any(v in line for v in verbs), f"{f.name}: {line.strip()}")
+            for node in ast.walk(ast.parse(f.read_text())):
+                if not isinstance(node, ast.List):
+                    continue
+                words = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                if words and words[0] in ("gh", "git"):
+                    self.assertFalse(verbs & set(words), f"{f.name}:{node.lineno}: {words}")
 
 
 if __name__ == "__main__":

@@ -77,8 +77,8 @@ python3 close.py     # dry run: lists what would be closed
 ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 python3 close.py
 ```
 
-`close.py` closes the issues whose latest triage is `closable`, if they are still open, unchanged since that triage and
-never closed by it before. Each GitHub write has its own variable, both unset by default:
+`close.py` only touches the repositories listed in `[close] repos`. There it closes the issues whose latest triage is
+`closable`, if they are still open, unchanged since that triage and absent from `<runs_dir>/closed.json`. Each GitHub write has its own variable, both unset by default:
 `ISSUE_TRIAGE_ALLOW_COMMENT` and `ISSUE_TRIAGE_ALLOW_CLOSE`. `run.sh` does not call it.
 
 ## Tests
