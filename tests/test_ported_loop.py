@@ -12,8 +12,8 @@ from unittest import mock
 
 import config
 import triage
-from loop import agent, checks, fix, review, run, settings, state
-from test_loop import BROKEN, FIXED, HERE, TEST, WEAK, World, git
+from loop import agent, fix, review, run, settings, state
+from test_loop import BROKEN, FIXED, TEST, World, git
 
 URL = "https://github.com/acme/shop/pull/1"
 NOT_REVIEWED = {("pr", "merge"), ("pr", "close")}
