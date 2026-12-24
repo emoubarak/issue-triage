@@ -526,8 +526,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     if verdict == "merge" and missing_items(answer):
         doubts.append('first review says "merge" without having found: ' + ", ".join(missing_items(answer))[:400])
     if not doubts and verdict == "merge":
-        if not dry:
-            view = fresh(url, head)
+        view = fresh(url, head)
         g = safeguards(repo, cfg, view, diff, measured, ticket_record)
         if g["wait"]:
             raise Later("; ".join(g["wait"]))
@@ -538,8 +537,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
             if refusal:
                 doubts.append(refusal)
     if not doubts and verdict == "changes":
-        if not dry:
-            view = fresh(url, head)
+        view = fresh(url, head)
         text = (answer.get("changes") or "").strip() or "; ".join(map(str, reasons))
         obstacles = cannot_send_back(view, ticket_record)
         if human_comments(view):
@@ -565,7 +563,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
                         + ", ".join(missing_items(second))[:600])
                 reasons.append('the final review says "merge" without having found: '
                                + ", ".join(missing_items(second))[:400])
-            if verdict in ("merge", "changes") and not dry:
+            if verdict in ("merge", "changes"):
                 view = fresh(url, head)
             if verdict == "merge":
                 g = safeguards(repo, cfg, view, diff, measured, ticket_record)
