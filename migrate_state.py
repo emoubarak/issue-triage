@@ -31,7 +31,8 @@ RECORD = {"raisons": "reasons", "pi": "agent", "modele": "model", "premier": "fi
           "ferme_le": "closed_at", "raison": "reason", "score_fermeture": "close_score"}
 EFFORT = {"titre": "title", "agent_local": "agent_ready", "difficulte": "difficulty",
           "lignes_estimees": "estimated_lines", "fichiers": "files", "estime_le": "estimated_at", "raison": "reason",
-          "a_ecrire": "test_to_write", "blocages": "blockers", "consigne": "instructions", "modele": "model"}
+          "test_a_ecrire": "test_to_write", "test_a_ecrire_raison": "test_reason", "bloquants": "blockers",
+          "consigne": "instructions", "modele": "model", "lines_estimees": "estimated_lines", "fichies": "files", "repris": "reused"}
 TRIAGE = {"titre": "title", "modele": "model", "fermable": "closable", "contre": "counter", "secondes": "seconds",
           "erreur": "error", "passagere": "transient"}
 VERDICT = {"fait": "done", "partiel": "partial", "pas_commence": "not_started", "obsolete": "obsolete",
@@ -53,7 +54,8 @@ def proof(p):
 
 def record(r):
     out = renamed(r, RECORD)
-    out["status"] = STATUS.get(out.pop("statut", None), r.get("statut"))
+    old = str(out.pop("statut", None))
+    out["status"] = STATUS.get(old, old.replace("traite", "handled", 1) if old.startswith("traite") else old)
     if "proof" in out:
         out["proof"] = proof(out["proof"])
     if isinstance(out.get("review"), dict):
