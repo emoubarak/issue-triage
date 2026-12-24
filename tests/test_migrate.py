@@ -1,9 +1,6 @@
 """Migration from the French fork's run folder, on made-up data."""
 import json
-import os
-import tempfile
 import unittest
-from pathlib import Path
 
 import common
 import config

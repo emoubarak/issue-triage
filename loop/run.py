@@ -23,7 +23,7 @@ import close  # noqa: E402
 import config  # noqa: E402
 import retry  # noqa: E402
 import writes  # noqa: E402
-from loop import agent, fix, review, settings, state  # noqa: E402
+from loop import fix, review, settings, state  # noqa: E402
 
 PAUSE_AFTER_FAILURE = 6 * 3600
 CUTS_MAX = 6           # cuts per ticket and per day that count for nothing; beyond, a transient error

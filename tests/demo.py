@@ -112,7 +112,7 @@ def setup(tmp):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     (tmp / "config.toml").write_text(
         f'[github]\nowners = ["acme"]\n[clones]\nroot = "{tmp / "src"}"\n'
-        f'[model]\nurl = "http://127.0.0.1:{server.server_port}/v1"\n[output]\nruns_dir = "{tmp / "runs"}"\n')
+        f'[model]\nurl = "http://127.0.0.1:{server.server_port}/v1"\nname = "test-model"\n[output]\nruns_dir = "{tmp / "runs"}"\n')
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
            "ISSUE_TRIAGE_CONFIG": str(tmp / "config.toml"), "no_proxy": "127.0.0.1"}
     return env, server

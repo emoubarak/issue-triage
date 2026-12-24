@@ -11,7 +11,7 @@ import triage
 
 class ModelCall(unittest.TestCase):
     def setUp(self):
-        use_config(self)
+        use_config(self, model={"url": "http://127.0.0.1:1/v1", "name": "test-model"})
         patch = mock.patch.object(triage, "_JSON_MODE", True)
         patch.start()
         self.addCleanup(patch.stop)
@@ -42,7 +42,7 @@ class ModelCall(unittest.TestCase):
 
 class Verdict(unittest.TestCase):
     def test_unknown_verdict_is_an_error_not_a_lost_issue(self):
-        out = use_config(self)
+        out = use_config(self, model={"url": "http://127.0.0.1:1/v1", "name": "test-model"})
         with mock.patch.object(triage, "build_dossier", return_value=({"title": "t"}, [], "dossier")), \
              mock.patch.object(triage, "ask", return_value=({"verdict": "Done"}, {}, "m")):
             res = triage._safe("o/a", str(out), 1, out)

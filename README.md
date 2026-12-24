@@ -2,7 +2,8 @@
 
 Triage of the open GitHub issues of several accounts and organisations against the current code, for a developer or a
 small team whose backlog has drifted from what is already merged. A script collects the evidence, a language model you
-point it at judges, and a person decides. Triage writes nothing to GitHub; closing is a separate, optional step that is off by default.
+point it at judges, and a person decides. Triage writes nothing to GitHub. Closing issues, and the loop that fixes the simple ones, are separate optional steps
+with every GitHub write off by default.
 
 ## Features
 
@@ -15,7 +16,9 @@ point it at judges, and a person decides. Triage writes nothing to GitHub; closi
 - An effort estimate for what is left: difficulty 1 to 5, files, existing test, blockers, and whether a small coding
   agent could do it alone.
 - Optional similar-issues search by embeddings, used in the dossiers and as a command before filing an issue.
-- Any OpenAI-compatible endpoint, local or hosted. Python standard library only.
+- Your engine: any command line agent, or any OpenAI-compatible endpoint. Python standard library only.
+- Optional fix loop: a coding agent works in a sandboxed copy, its new test must fail without the fix, one pull request
+  per issue, then one or two reviewers you choose decide to merge, send back or drop it.
 
 ## Requirements
 
@@ -23,18 +26,23 @@ point it at judges, and a person decides. Triage writes nothing to GitHub; closi
 - Python 3.11 or later
 - git
 - [GitHub CLI](https://cli.github.com/) (`gh`), logged in
-- A chat completion endpoint; optionally an embedding endpoint
+- A chat completion endpoint or a command line agent; optionally an embedding endpoint
+- For the fix loop: a coding agent, and [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox
 - A local clone of each repository, whose `origin/HEAD` is set (`git clone` does that)
 
 ## Install
 
 ```sh
-git clone <this repository> issue-triage
-cd issue-triage
-cp config.example.toml config.toml   # then edit: owners, clone folder, endpoints
+git clone https://github.com/emoubarak/issue-triage
+ln -s "$PWD/issue-triage/issue-triage" ~/.local/bin/issue-triage
+issue-triage install      # writes ~/.config/issue-triage/config.toml and a weekly timer, not enabled
+issue-triage doctor
 ```
 
-## Usage
+`issue-triage install --enable` schedules the weekly read-only pass. `issue-triage uninstall` removes the units. There
+is no `serve`: this tool has no web page.
+
+## Use
 
 ```sh
 ./run.sh                                          # every configured repository: triage, queue, estimate
@@ -81,10 +89,42 @@ ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 python3 close.py
 `closable`, if they are still open, unchanged since that triage and absent from `<runs_dir>/closed.json`. Each GitHub write has its own variable, both unset by default:
 `ISSUE_TRIAGE_ALLOW_COMMENT` and `ISSUE_TRIAGE_ALLOW_CLOSE`. `run.sh` does not call it.
 
+## The fix loop (optional)
+
+```sh
+issue-triage loop --dry                          # agent and checks, nothing pushed, nothing recorded
+ISSUE_TRIAGE_ALLOW_PUSH=1 ISSUE_TRIAGE_ALLOW_PR=1 issue-triage loop --continuous
+ISSUE_TRIAGE_ALLOW_COMMENT=1 ISSUE_TRIAGE_ALLOW_MERGE=1 issue-triage review
+```
+
+Without the variables a fix stops at a diff on disk and a review at a recorded verdict. The variables are `PUSH`, `PR`,
+`COMMENT`, `LABEL` (label, and the go label), `CLOSE` (issues, dropped pull requests) and `MERGE`.
+
+Safeguards, each covered by a test or enforced in one place:
+
+- Private and internal repositories only. Visibility is read before every push, pull request, merge or close; if it
+  cannot be read, nothing is written.
+- The loop never works on its own engine, nor on the repositories in `never`.
+- The agent gets no GitHub credentials, no push remote and, with `sandbox = "auto"`, a file system that is read-only
+  outside its copy. The loop itself does every write.
+- Refused: a weakened or deleted test, a generated file, a diff above `max_code_lines`, a new test that passes without
+  the fix. A refusal goes back to the agent once.
+- A merge is a squash pinned to the reviewed commit. Never merged without a second reviewer: a failing proof, a large
+  change, workflows, scheduled tasks, code that sends or pays, commits or comments from someone else. A change that
+  would send, pay or publish for real waits for you.
+
+[repos.json and every key](config.example.toml).
+
+## Configuration
+
+One file, `~/.config/issue-triage/config.toml` (`issue-triage config --path`); `ISSUE_TRIAGE_HOME` moves the folder.
+`[engine]` is any command line agent, `[model]` any OpenAI-compatible endpoint: nothing has a default. API keys stay in
+environment variables named by `api_key_env`. Every key is commented in [config.example.toml](config.example.toml).
+
 ## Scope
 
 - Owns the evidence dossiers, the verdicts, the review queue, the effort estimate, the similar-issues index and the optional closing step.
-- Does not fix code, merge pull requests, edit labels or schedule itself.
+- Fixes code and merges pull requests only through the optional loop, on private repositories, with the write variables set.
 - Needs `git`, `gh` and a model endpoint. Without a model there is no verdict.
 - Works with an embedding endpoint if configured. Without one, dossiers have no similar-issues section.
 
@@ -96,7 +136,7 @@ Links checked 2026-12-24.
 - Code and commits: your local clones (`git fetch`, then read).
 - Verdicts and embeddings: the OpenAI-compatible endpoints in your `config.toml`.
 - Runs and index: local Markdown, JSON and SQLite files.
-- GitHub writes: comments and closes only, through `close.py`, each behind its own environment variable.
+- GitHub writes: all in `writes.py`, each kind behind its own environment variable.
 
 ## Tests
 
@@ -108,6 +148,11 @@ The tests need git and bash, no network, no GitHub account and no model. They co
 model call, the similar-issues index, and one end-to-end pass on the synthetic repository. Verdict quality is not
 tested, and this repository holds no accuracy or cost measurement: run it on issues whose state you know before
 relying on it.
+
+## Works with
+
+- Any dashboard: `issue-triage loop-status` prints the loop's state as JSON.
+- A machine shared with other work: `pause_command`, `busy_lock` and `[loop.gate]` let your own scripts stop the loop.
 
 ## Design choices
 
@@ -137,6 +182,11 @@ relying on it.
 - Only commits reachable from `origin/HEAD` count: work on other branches is seen through open pull requests.
 - `gh search` returns at most 1,000 issues per owner and query, and `gh pr list` is read up to 30 pull requests.
 - The duplicate threshold (0.92 by default) depends on the embedding model; twin issues from one template score high.
+
+- The sandbox keeps the agent from writing outside its copy and from GitHub and SSH credentials. It can still read the
+  other files of your account and use the network: run it under a dedicated user if that matters.
+- The loop was extracted from a private French version; its prompts were translated and the English ones have only been
+  exercised with fake models here.
 
 ## License
 

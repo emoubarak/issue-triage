@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""issue-triage: judge the open GitHub issues of your repositories against the current code, and optionally fix the ones
+a coding agent can handle. GitHub writes are off by default.
+
+Config: ~/.config/issue-triage/config.toml; ISSUE_TRIAGE_HOME moves the folder, ISSUE_TRIAGE_CONFIG names the file. A
+config.toml next to this file (first layout) still works. Every module below takes its own --help.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+CODE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, CODE)
+
+NAME = "issue-triage"
+CONFIG_VARIABLE = "ISSUE_TRIAGE_CONFIG"
+HOME_VARIABLE = "ISSUE_TRIAGE_HOME"
+TEMPLATE = open(os.path.join(CODE, "config.example.toml"), encoding="utf-8").read()
+# systemd user units: name -> (arguments, [Timer] lines). Only the read-only triage is scheduled; `install` enables nothing.
+UNITS: dict[str, tuple[str, tuple[str, ...]]] = {"issue-triage": ("run", ("OnCalendar=weekly", "Persistent=true"))}
+MODULES = {
+    "triage": ("triage.py", "judge the open issues of one repository"),
+    "estimate": ("estimate.py", "estimate the work left"),
+    "report": ("report.py", "build the review queue of a day"),
+    "similar": ("similar.py", "closest existing issues (needs [embeddings])"),
+    "close": ("close.py", "close the issues judged done (dry run without the ISSUE_TRIAGE_ALLOW_ variables)"),
+    "loop": ("loop/run.py", "fix issues with a coding agent, one pull request each"),
+    "review": ("loop/review.py", "review and merge the pull requests of the loop"),
+    "loop-status": ("loop/status.py", "state of the loop as JSON"),
+    "migrate-state": ("migrate_state.py", "convert the run folder of the French fork"),
+}
+
+
+def config_path():
+    import config
+    return str(config.config_path().expanduser().absolute())
+
+
+def load_config():
+    """Effective settings. Keys are named by their variable, never shown."""
+    import config
+    return config.load()
+
+
+# --- common verbs (docs/convention.md of saddlery, section 4; copy and adapt) --------------------------------------
+
+MARK = "# written by `" + NAME + " install`, sha256="
+
+
+def unit_folder():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "systemd", "user")
+
+
+def units():
+    """File name -> text, stamped with its own digest so that an edit by the owner is noticed."""
+    command = os.path.abspath(__file__)
+    out = {}
+    for unit, (arguments, timer) in UNITS.items():
+        service = f"[Unit]\nDescription={unit}\n\n[Service]\nType={'oneshot' if timer else 'simple'}\n"
+        for variable in (HOME_VARIABLE, CONFIG_VARIABLE):
+            if os.environ.get(variable):
+                service += f'Environment="{variable}={os.path.abspath(os.environ[variable])}"\n'
+        service += f'ExecStart="{command}" {arguments}\n'
+        if not timer:
+            service += "\n[Install]\nWantedBy=default.target\n"
+        out[f"{unit}.service"] = service
+        if timer:
+            out[f"{unit}.timer"] = (f"[Unit]\nDescription={unit} timer\n\n[Timer]\n" + "\n".join(timer)
+                                    + "\n\n[Install]\nWantedBy=timers.target\n")
+    return {name: MARK + hashlib.sha256(text.encode()).hexdigest() + "\n" + text for name, text in out.items()}
+
+
+def untouched(path):
+    with open(path, encoding="utf-8") as f:
+        first, rest = f.readline(), f.read()
+    return first.startswith(MARK) and first.strip()[len(MARK):] == hashlib.sha256(rest.encode()).hexdigest()
+
+
+def systemctl(*arguments):
+    """`systemctl --user`, or None without a systemctl or a user manager."""
+    if not shutil.which("systemctl"):
+        return None
+    done = subprocess.run(["systemctl", "--user", *arguments], capture_output=True, text=True)
+    return None if "Failed to connect to" in done.stderr else done
+
+
+def main_units():
+    return [f"{u}.timer" if timer else f"{u}.service" for u, (_, timer) in UNITS.items()]
+
+
+def install(enable):
+    path = config_path()
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    try:
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(TEMPLATE)
+        print(f"config written: {path}")
+    except FileExistsError:
+        print(f"config kept: {path}")
+    for name, text in units().items():
+        target = os.path.join(unit_folder(), name)
+        if os.path.lexists(target) and (os.path.islink(target) or not untouched(target)):
+            print(f"unit kept (edited or not written by {NAME}): {target}")
+            continue
+        os.makedirs(unit_folder(), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"unit written: {target}")
+    if not UNITS:
+        return 0
+    if systemctl("daemon-reload") is None:
+        print("No systemd user manager here: nothing was scheduled.")
+        return 1 if enable else 0
+    if not enable:
+        print(f"Not enabled. To schedule: {NAME} install --enable")
+        return 0
+    done = systemctl("enable", "--now", *main_units())
+    if done is None or done.returncode != 0:
+        print(f"enable failed: {done.stderr.strip() if done else 'no answer'}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def uninstall(purge):
+    ours = [n for n in units() if os.path.isfile(os.path.join(unit_folder(), n))
+            and not os.path.islink(os.path.join(unit_folder(), n)) and untouched(os.path.join(unit_folder(), n))]
+    enabled = [n for n in main_units() if n in ours]
+    if enabled:
+        systemctl("disable", "--now", *enabled)
+    for name in ours:
+        os.unlink(os.path.join(unit_folder(), name))
+        print(f"unit removed: {name}")
+    if ours:
+        systemctl("daemon-reload")
+    if purge and os.path.exists(config_path()):
+        os.unlink(config_path())
+        print(f"config removed: {config_path()}")
+    elif os.path.exists(config_path()):
+        print(f"config kept: {config_path()} (--purge removes it)")
+    return 0
+
+
+def checks():
+    """(status, name, detail) with status ok, warning or failure."""
+    version = sys.version_info
+    out = [("ok" if version >= (3, 11) else "failure", "python", f"{version.major}.{version.minor}")]
+    for name in ("git", "gh", "bash"):
+        out.append(("ok" if shutil.which(name) else "failure", name, shutil.which(name) or "not found"))
+    try:
+        import config
+        import engine
+        c = config.load()
+        out.append(("ok" if os.path.exists(config_path()) else "warning", "config", config_path()))
+        chosen = c["engine"] if engine.configured(c["engine"]) else c["model"]
+        out.append(("ok" if engine.configured(c["engine"]) or chosen.get("url") and chosen.get("name") else "failure",
+                    "engine", engine.name(c["engine"]) if engine.configured(c["engine"]) else
+                    chosen.get("name") or "not configured: set [engine] or [model]"))
+        loop = c["loop"]
+        fix = loop["fix"]["type"]
+        out.append(("ok", "fix loop", fix or "off (no [loop.fix])"))
+        if fix:
+            out.append(("ok" if shutil.which("bwrap") or loop["fix"]["sandbox"] == "none" else "failure", "sandbox",
+                        loop["fix"]["sandbox"]))
+    except (SystemExit, ValueError, OSError) as error:
+        out.append(("failure", "config", str(error)))
+    allowed = [k for k in ("PUSH", "PR", "COMMENT", "LABEL", "CLOSE", "MERGE") if os.environ.get(f"ISSUE_TRIAGE_ALLOW_{k}") == "1"]
+    out.append(("ok", "GitHub writes", ", ".join(allowed).lower() or "all off"))
+    return out
+
+
+def doctor(as_json):
+    try:
+        results = checks()
+    except Exception as error:  # a crashing check is a failure, never a traceback
+        results = [("failure", "checks", f"{type(error).__name__}: {error}")]
+    if as_json:
+        print(json.dumps([{"status": s, "name": n, "detail": d} for s, n, d in results]))
+    else:
+        for status, name, detail in results:
+            print(f"[{status}] {name}: {detail}")
+    return 1 if any(s == "failure" for s, _, _ in results) else 0
+
+
+def status(as_json):
+    rows = []
+    for unit in main_units():
+        active, enabled = systemctl("is-active", unit), systemctl("is-enabled", unit)
+        rows.append({"unit": unit, "enabled": enabled.stdout.strip() if enabled else "unknown",
+                     "active": active.stdout.strip() if active else "unknown"})
+    data = {"tool": NAME, "config": config_path(), "units": rows}
+    if as_json:
+        print(json.dumps(data))
+    else:
+        print(f"config: {data['config']}")
+        for row in rows:
+            print(f"{row['unit']}: {row['enabled']}, {row['active']}")
+    return 0
+
+
+def add_common_verbs(sub):
+    p = sub.add_parser("install", help="write the config (never over yours) and the systemd user units")
+    p.add_argument("--enable", action="store_true", help="also enable and start the units")
+    p = sub.add_parser("uninstall", help="disable and remove the units written by install")
+    p.add_argument("--purge", action="store_true", help="also delete the config file")
+    p = sub.add_parser("doctor", help="check the installation; exit 1 only on a failure")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("config", help="show the effective configuration")
+    p.add_argument("--path", action="store_true", help="print the file's path only")
+    p = sub.add_parser("status", help="config file and units")
+    p.add_argument("--json", action="store_true")
+
+
+def run_common_verb(a):
+    """Exit status of a common verb, or None when the verb is the tool's own."""
+    if a.command == "install":
+        return install(a.enable)
+    if a.command == "uninstall":
+        return uninstall(a.purge)
+    if a.command == "doctor":
+        return doctor(a.json)
+    if a.command == "status":
+        return status(a.json)
+    if a.command == "config":
+        print(config_path() if a.path else json.dumps(load_config(), indent=2))
+        return 0
+    return None
+
+
+# --- the tool itself ----------------------------------------------------------------------------------------------
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in MODULES:  # its own parser reads the rest, --help included
+        script = os.path.join(CODE, MODULES[argv[0]][0])
+        os.execv(sys.executable, [sys.executable, script, *argv[1:]])
+    ap = argparse.ArgumentParser(prog=NAME, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="command", required=True)
+    sub.add_parser("run", help="one full pass: triage, review queue, estimate (read only)")
+    for name, (_, text) in MODULES.items():
+        sub.add_parser(name, help=text)
+    add_common_verbs(sub)
+    a = ap.parse_args(argv)
+    code = run_common_verb(a)
+    if code is not None:
+        return code
+    os.execv("/usr/bin/env", ["env", "bash", os.path.join(CODE, "run.sh")])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

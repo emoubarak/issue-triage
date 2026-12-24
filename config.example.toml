@@ -1,4 +1,10 @@
-# Copy to config.toml (git-ignored) and edit. ISSUE_TRIAGE_CONFIG points to another file.
+# `issue-triage install` copies this to ~/.config/issue-triage/config.toml. ISSUE_TRIAGE_CONFIG points to another file.
+# Nothing has a default model: fill [engine] or [model].
+
+[engine]
+# Any command line agent, the prompt on stdin or in place of "{prompt}". Leave empty to use [model].
+# type = "command"
+# command = ["your-agent", "--print"]
 
 [github]
 # Accounts and organisations to scan. `gh` must be able to read them.
@@ -19,8 +25,8 @@ root = "~/src"
 
 [model]
 # Any OpenAI-compatible chat endpoint.
-url = "http://127.0.0.1:8080/v1"
-name = "local-model"
+url = ""      # e.g. "http://127.0.0.1:8080/v1"
+name = ""     # the model to ask for
 # Name of the environment variable holding the API key, if the endpoint needs one.
 api_key_env = ""
 # Extra fields merged into every request. This one turns thinking off on llama.cpp and vLLM
@@ -30,7 +36,7 @@ extra_body = { chat_template_kwargs = { enable_thinking = false } }
 [embeddings]
 # Optional. Leave url empty to triage without the similar-issues section.
 url = ""
-name = "embeddinggemma"
+name = ""     # an embedding model, e.g. "embeddinggemma"
 api_key_env = ""
 # Prepended to every text. This is the sentence-similarity prompt of EmbeddingGemma.
 prefix = "task: sentence similarity | query: "
@@ -44,3 +50,36 @@ repos = []
 [output]
 runs_dir = "runs"
 index_db = "~/.local/share/issue-triage/similar.sqlite"
+
+# --- the optional fix loop (`issue-triage loop`). Nothing is written to GitHub without ISSUE_TRIAGE_ALLOW_*. ---------
+[loop]
+# {"owner/name": {"dir": "~/src/owner/name", "test": "command", "manual_merge": false}}, next to this file.
+# Private and internal repositories only: public ones are always skipped.
+repos_file = "repos.json"
+never = []             # repositories the loop never touches
+exclude_orgs = []
+exclude_repos = []
+discover = false       # add new private repositories by itself
+choices_file = ""      # optional JSON {"hide": {"repos": [], "owners": []}, "loop": {"on": [], "off": []}}
+pause_command = []     # exits 0 while the loop must pause
+busy_lock = ""         # a lock file another job holds
+summary_file = ""      # one line per run; environment variables are expanded
+
+[loop.fix]
+# The coding agent. type = "command" runs it in a sandboxed clone; type = "runner" calls your own isolation
+# (contract in loop/agent.py).
+type = ""
+command = []
+time_limit = 1500
+sandbox = "auto"       # "auto" (bubblewrap) or "none"
+writable = []          # folders the agent needs to write, e.g. its own state
+
+[loop.gate]
+ready = []             # exits 0 when a ticket may start (GPU free, model loaded)
+watch = []             # exits non-zero when running work must stop
+
+[loop.review]
+sandbox = "auto"
+writable = []
+# first = { type = "command", command = ["your-reviewer"] }
+# second = { type = "command", command = ["your-stronger-reviewer"] }

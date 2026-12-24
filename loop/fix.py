@@ -4,7 +4,6 @@ An error at any step comes back as {"status": "error", "step", "transient"} with
 already worked: the next try restarts from its diff. A refused test, proof or review sends the ticket back to the agent
 once, with the reasons and its diff; never a third time."""
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -12,7 +11,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import config
 import retry
 import triage
 import writes

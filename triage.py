@@ -75,7 +75,7 @@ def build_dossier(repo, d, n):
     t = gh_json(["gh", "issue", "view", str(n), "--repo", repo, "--json",
                  "number,title,body,comments,createdAt,updatedAt,labels"])
     parts = [f"# Issue #{n}: {t['title']}\nCreated {t['createdAt'][:10]}, updated {t['updatedAt'][:10]}, "
-             f"labels: {', '.join(l['name'] for l in t['labels']) or 'none'}\n\n{t['body'] or ''}"]
+             f"labels: {', '.join(x['name'] for x in t['labels']) or 'none'}\n\n{t['body'] or ''}"]
     for c in t["comments"]:
         parts.append(f"## Comment ({c['createdAt'][:10]})\n{c['body']}")
     neighbours = similar.dossier_section(repo, n, t["title"], t["body"] or "")
@@ -151,6 +151,8 @@ def ask(system, content, max_tokens=1500):
             raise (retry.Transient if error.limit else RuntimeError)(str(error)) from error
         return read_json(text), {}, engine.name(chosen)
     model = config.load()["model"]
+    if not model["url"] or not model["name"]:
+        raise RuntimeError("no engine configured: set [engine], or url and name in [model]")
     url = model["url"].rstrip("/") + "/chat/completions"
     body = {"model": model["name"], "messages": [{"role": "system", "content": system},
                                                  {"role": "user", "content": content}],

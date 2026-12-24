@@ -1,0 +1,6 @@
+name = "issue-triage"
+summary = "Judges open GitHub issues against the current code, and can fix the simple ones with a coding agent."
+command = "issue-triage"
+skill = "skills/issue-triage"
+approvals = false
+engine = true

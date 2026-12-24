@@ -10,9 +10,9 @@ HERE = Path(__file__).resolve().parent
 DEFAULTS = {
     "github": {"owners": [], "skip": [], "closed_days": 90},
     "clones": {"root": "~/src", "paths": {}},
-    "model": {"url": "http://127.0.0.1:8080/v1", "name": "local-model", "api_key_env": "",
+    "model": {"url": "", "name": "", "api_key_env": "",
               "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}},
-    "embeddings": {"url": "", "name": "embeddinggemma", "api_key_env": "",
+    "embeddings": {"url": "", "name": "", "api_key_env": "",
                    "prefix": "task: sentence similarity | query: ", "duplicate_threshold": 0.92},
     "close": {"repos": []},
     # triage and estimates: [model] above, or any command line agent here ({type = "command", command = [...]})

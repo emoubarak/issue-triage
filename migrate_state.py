@@ -124,7 +124,7 @@ def load(path, default):
 
 def convert(old, repos=None, attempts=None):
     """{relative target: content (str)}, plus [(source folder, relative target folder)] to copy."""
-    out, copies = {}, []
+    out, _copies = {}, []
     state = {k: record(v) for k, v in load(old / "boucle-etat.json", {}).items()}
     if state:
         out["loop-state.json"] = state
