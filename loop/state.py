@@ -99,6 +99,8 @@ def to_try(prev):
     if not prev:
         return True
     status = prev.get("status")
+    if status == "ready":       # a diff waiting for the write switches
+        return True
     if status == "changes":
         return not prev.get("chances")
     if status == "abandoned":

@@ -1,0 +1,115 @@
+"""Run the coding agent in an isolated copy and collect its diff. The agent writes nothing to GitHub: it gets no
+credentials, and the loop itself does every write.
+
+[loop.fix] type = "command": any command line agent ({prompt} or stdin), run by the loop in a sandboxed clone.
+[loop.fix] type = "runner": an executable that makes its own isolation (see adapters/), called as
+    <command> --repo-dir D --base REF --test CMD --time-limit S --out DIR [--patch F]     (task on stdin)
+writing DIR/diff.patch and DIR/report.json {base, test_ok, test_tail, status, outside, error, model}. Exit code 3: no
+model available, nothing ran.
+"""
+import json
+import os
+import shutil
+import subprocess
+import time
+import uuid
+from pathlib import Path
+
+import config
+import engine
+from loop import checks, sandbox, settings
+
+
+class Unavailable(RuntimeError):
+    """No model or agent right now: neither a rejection nor an error."""
+
+
+def attempts_dir():
+    return config.runs_dir() / "attempts"
+
+
+def report(ident):
+    d = attempts_dir() / str(ident)
+    rep = settings.read_json(d / "report.json", {})
+    patch = d / "diff.patch"
+    return rep, patch.read_text() if ident and patch.exists() else ""
+
+
+def patch_path(ident):
+    return attempts_dir() / str(ident) / "diff.patch"
+
+
+def run(d, test, prompt, start=None, gate=None):
+    """One attempt: (identifier, model name). `start`: diff of an earlier attempt, applied first and part of the new
+    diff. `gate` is called while waiting and returns why the run must be cut."""
+    fix = settings.loop()["fix"]
+    if fix["type"] not in ("command", "runner") or not fix["command"]:
+        raise Unavailable('no fix agent configured: set [loop.fix] type = "command" or "runner" and command')
+    ident = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+    out = attempts_dir() / ident
+    out.mkdir(parents=True)
+    began = time.time()
+    if fix["type"] == "runner":
+        _runner(fix, d, test, prompt, start, out)
+    else:
+        _command(fix, d, test, prompt, start, out)
+    rep = settings.read_json(out / "report.json", None)
+    if rep is None:
+        raise RuntimeError("the fix agent wrote no report")
+    rep["began"] = began
+    (out / "report.json").write_text(json.dumps(rep, indent=1))
+    return ident, rep.get("model") or "?"
+
+
+def _runner(fix, d, test, prompt, start, out):
+    argv = [os.path.expanduser(x) for x in fix["command"]]
+    argv += ["--repo-dir", d, "--base", "origin/HEAD", "--test", test, "--time-limit", str(fix["time_limit"]),
+             "--out", str(out)] + (["--patch", str(start)] if start else [])
+    try:
+        r = subprocess.run(argv, input=prompt, capture_output=True, text=True, env=sandbox.environment(),
+                           timeout=fix["time_limit"] + 900)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        raise Unavailable(f"fix runner: {type(ex).__name__} {str(ex)[:150]}") from ex
+    if r.returncode == 3:
+        raise Unavailable("no model available: " + (r.stdout[-200:] + r.stderr[-200:]).strip())
+    if r.returncode:
+        raise RuntimeError(f"the fix runner failed (code {r.returncode}): " + (r.stdout + r.stderr)[-400:].strip())
+
+
+def _command(fix, d, test, prompt, start, out):
+    base = subprocess.run(["git", "-C", d, "rev-parse", "origin/HEAD"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    applied = start.read_text() if start else ""
+    work, error = checks.clone_at(d, base, applied)
+    try:
+        if error:
+            raise RuntimeError(f"the earlier diff does not apply: {error}")
+        # no remote: nothing to push to even if credentials were reachable
+        subprocess.run(["git", "-C", work, "remote", "remove", "origin"], check=True, capture_output=True)
+        wrap = sandbox.wrapper(fix["sandbox"], work, fix["writable"])
+        error = ""
+        try:
+            engine.ask(fix, prompt, fix["time_limit"], cwd=work, env=sandbox.environment(), wrap=wrap)
+        except engine.EngineError as ex:
+            if ex.limit:
+                raise Unavailable(str(ex)) from ex
+            error = str(ex)
+        # the diff is read inside the sandbox too: the agent may have written hooks or filters in the copy
+        def git(*args):
+            return subprocess.run([*wrap, "git", "-C", work, "-c", "core.hooksPath=/dev/null", "-c",
+                                   "core.fsmonitor=false", *args], capture_output=True, check=True,
+                                  env=sandbox.environment()).stdout
+
+        git("add", "-A")
+        diff = git("diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", base).decode(
+            errors="surrogateescape")
+        (out / "diff.patch").write_text(diff, errors="surrogateescape")
+        ok, tail = False, ""
+        if diff.strip():
+            code, tail = checks.replay(d, base, diff, test)
+            ok = code == 0
+        (out / "report.json").write_text(json.dumps(
+            {"base": base, "test_ok": ok, "test_tail": tail, "status": "done", "outside": [], "error": error,
+             "model": engine.name(fix)}, indent=1))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

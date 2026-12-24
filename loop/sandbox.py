@@ -10,7 +10,8 @@ import tempfile
 from pathlib import Path
 
 SECRET_FOLDERS = ("~/.ssh", "~/.config/gh", "~/.local/share/keyrings", "~/.password-store", "~/.gnupg")
-SECRET_FILES = ("~/.git-credentials", "~/.netrc", "~/.config/git/credentials")
+SECRET_FILES = ("~/.git-credentials", "~/.netrc", "~/.config/git/credentials",
+                "/run/docker.sock", "/run/podman/podman.sock")
 DROPPED = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK",
            "SSH_ASKPASS", "GIT_ASKPASS", "DBUS_SESSION_BUS_ADDRESS", "TMUX")
 
@@ -51,7 +52,7 @@ def wrapper(mode, work, writable=(), read_only_work=False):
             out += ["--tmpfs", path]
     for file in SECRET_FILES:
         path = os.path.expanduser(file)
-        if os.path.isfile(path):
-            out += ["--ro-bind", "/dev/null", path]
+        if os.path.exists(path):
+            out += ["--ro-bind", "/dev/null", os.path.realpath(path)]
     empty = Path(tempfile.gettempdir()) / f"issue-triage-no-credentials-{os.getuid()}"
     return out + ["--ro-bind", str(empty), str(empty), "--chdir", work]
