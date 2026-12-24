@@ -1,4 +1,5 @@
 """Configuration: built-in defaults, overridden by config.toml (or the file named by ISSUE_TRIAGE_CONFIG)."""
+import json
 import os
 import tomllib
 from functools import cache
@@ -94,7 +95,8 @@ def runs_dir():
 def clone_path(repo):
     """Local clone of "owner/name"."""
     clones = load()["clones"]
-    path = clones["paths"].get(repo) or os.path.join(clones["root"], *repo.split("/"))
+    given = json.loads(os.environ.get("ISSUE_TRIAGE_CLONES") or "{}")   # set by the loop for its own list
+    path = given.get(repo) or clones["paths"].get(repo) or os.path.join(clones["root"], *repo.split("/"))
     return os.path.expanduser(path)
 
 
