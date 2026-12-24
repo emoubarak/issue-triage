@@ -81,6 +81,23 @@ ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 python3 close.py
 `closable`, if they are still open, unchanged since that triage and absent from `<runs_dir>/closed.json`. Each GitHub write has its own variable, both unset by default:
 `ISSUE_TRIAGE_ALLOW_COMMENT` and `ISSUE_TRIAGE_ALLOW_CLOSE`. `run.sh` does not call it.
 
+## Scope
+
+- Owns the evidence dossiers, the verdicts, the review queue, the effort estimate, the similar-issues index and the optional closing step.
+- Does not fix code, merge pull requests, edit labels or schedule itself.
+- Needs `git`, `gh` and a model endpoint. Without a model there is no verdict.
+- Works with an embedding endpoint if configured. Without one, dossiers have no similar-issues section.
+
+## Data sources
+
+Links checked 2026-12-24.
+
+- Issues and pull requests: official GitHub API through [`gh`](https://cli.github.com/manual/), within its [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+- Code and commits: your local clones (`git fetch`, then read).
+- Verdicts and embeddings: the OpenAI-compatible endpoints in your `config.toml`.
+- Runs and index: local Markdown, JSON and SQLite files.
+- GitHub writes: comments and closes only, through `close.py`, each behind its own environment variable.
+
 ## Tests
 
 ```sh
