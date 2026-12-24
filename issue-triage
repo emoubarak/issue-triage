@@ -30,6 +30,7 @@ MODULES = {
     "close": ("close.py", "close the issues judged done (dry run without the ISSUE_TRIAGE_ALLOW_ variables)"),
     "loop": ("loop/run.py", "fix issues with a coding agent, one pull request each"),
     "review": ("loop/review.py", "review and merge the pull requests of the loop"),
+    "reestimate": ("loop/reestimate.py", "estimate the open issues again with today's engine"),
     "loop-status": ("loop/status.py", "state of the loop as JSON"),
     "migrate-state": ("migrate_state.py", "convert the run folder of the French fork"),
 }

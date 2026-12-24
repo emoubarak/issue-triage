@@ -93,7 +93,7 @@ ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 python3 close.py
 
 ```sh
 issue-triage loop --dry                          # agent and checks, nothing pushed, nothing recorded
-ISSUE_TRIAGE_ALLOW_PUSH=1 ISSUE_TRIAGE_ALLOW_PR=1 issue-triage loop --continuous
+ISSUE_TRIAGE_ALLOW_PUSH=1 ISSUE_TRIAGE_ALLOW_PR=1 ISSUE_TRIAGE_ALLOW_LABEL=1 issue-triage loop --continuous
 ISSUE_TRIAGE_ALLOW_COMMENT=1 ISSUE_TRIAGE_ALLOW_MERGE=1 issue-triage review
 ```
 

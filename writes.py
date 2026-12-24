@@ -7,6 +7,7 @@ read from GitHub right before the write: an unknown visibility refuses it, so no
 public repository.
 """
 import os
+import re
 
 import retry
 
@@ -68,6 +69,9 @@ def push(repo, clone, url, branch):
     _private(repo)
     if not branch.startswith("agent/"):
         raise PermissionError(f"the loop only pushes agent/ branches, not {branch}")
+    target = re.search(r"([^/:]+/[^/:]+?)(?:\.git)?/?$", url)
+    if not target or target.group(1).lower() != repo.lower():
+        raise PermissionError(f"the clone's origin is not {repo}: nothing pushed")
     retry.sh(["git", "-C", clone, "push", "-q", url, f"+HEAD:refs/heads/{branch}"], check=True)
 
 

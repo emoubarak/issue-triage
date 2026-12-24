@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import engine  # noqa: E402
+from loop import sandbox  # noqa: E402
 import retry  # noqa: E402
 import similar  # noqa: E402
 
@@ -146,7 +148,8 @@ def ask(system, content, max_tokens=1500):
     chosen = config.load().get("engine") or {}
     if chosen.get("type") == "command":   # a command line agent instead of an endpoint
         try:
-            text = engine.ask(chosen, f"{system}\n\n---\n\n{content}", 900)
+            with tempfile.TemporaryDirectory() as empty:     # the issue text is untrusted
+                text = engine.ask(chosen, f"{system}\n\n---\n\n{content}", 900, cwd=empty, env=sandbox.environment())
         except engine.EngineError as error:
             raise (retry.Transient if error.limit else RuntimeError)(str(error)) from error
         return read_json(text), {}, engine.name(chosen)

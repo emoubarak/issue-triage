@@ -79,9 +79,9 @@ def close_all(runs, say=print, repos=None, skip=()):
             continue
         try:
             if writes.allowed("comment"):
-                writes.comment(repo, n, comment_body(result))
-            writes.close(repo, n, verdict.get("verdict") == "done")
-        except RuntimeError as ex:
+                (writes.comment if repos is None else writes.issue_comment)(repo, n, comment_body(result))
+            (writes.close if repos is None else writes.issue_close)(repo, n, verdict.get("verdict") == "done")
+        except (RuntimeError, PermissionError) as ex:
             say(f"{key}: close failed ({str(ex)[:150]})")
             continue
         ledger[key] = datetime.now().isoformat(timespec="minutes")

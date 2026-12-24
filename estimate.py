@@ -73,7 +73,12 @@ def main(argv=None):
     o = a.parse_args(argv)
     runs = config.runs_dir()
     runs.mkdir(parents=True, exist_ok=True)
-    failed = []
+    failed, ready = [], set()
+    for older in runs.glob("effort-*.jsonl"):
+        for line in older.read_text().splitlines():
+            if '"agent_ready": true' in line:
+                e = json.loads(line)
+                ready.add(f"{e['repo']}#{e['n']}")
     # --only appends, so that estimating a few issues again does not erase the rest of the day
     with open(runs / (o.out or f"effort-{o.day}.jsonl"), "a" if o.only else "w") as out:
         for run in sorted(p for p in runs.glob(f"{o.day}-*") if p.is_dir()):
@@ -86,6 +91,13 @@ def main(argv=None):
                 if o.only and f"{repo}#{result['n']}" not in o.only:
                     continue
                 if result.get("verdict", {}).get("verdict") not in ("partial", "not_started", "unclear"):
+                    # triaged again and settled: an older "for the agent" no longer holds (and the loop's entry, which
+                    # passes --only, has to see that the issue was read)
+                    if "verdict" in result and (o.only or f"{repo}#{result['n']}" in ready):
+                        out.write(json.dumps({"repo": repo, "n": result["n"], "title": result.get("title", ""),
+                                              "agent_ready": False, "verdict": result["verdict"].get("verdict"),
+                                              "estimated_at": time.time(), "reason": "nothing left to fix"}) + "\n")
+                        out.flush()
                     continue
                 dossier = (run / f"{result['n']}.dossier.md").read_text()
                 estimate(repo, result, run, context(dossier, result, tests, cfg), out, failed)

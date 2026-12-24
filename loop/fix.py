@@ -14,7 +14,7 @@ from pathlib import Path
 import retry
 import triage
 import writes
-from loop import agent, checks, settings, state
+from loop import agent, checks, review, settings, state
 
 BRIEF = """GitHub issue {repo}#{n}: {title}
 
@@ -115,7 +115,7 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
         patch.unlink()
         git(tmp, "add", "-A")
         git(tmp, "commit", "-q", "-m", f"{title} (Fixes #{n})\n\n{settings.loop()['signature']}.\n")
-        if dry or not writes.allowed("push") or not writes.allowed("pr"):
+        if dry or not all(writes.allowed(k) for k in ("push", "pr", "label")):
             return None
 
         def existing():
@@ -134,8 +134,7 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
             writes.pr_body(repo, url, body)
             return url
         label = settings.loop()["label"]
-        if writes.allowed("label"):
-            writes.label_create(repo, label, "5319e7", "Pull request written by an agent, to be reviewed")
+        writes.label_create(repo, label, "5319e7", "Pull request written by an agent, to be reviewed")
         try:
             return writes.pr_create(repo, branch, f"{title} (#{n})", label, body)
         except RuntimeError:
@@ -321,14 +320,17 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
             return {**res, "status": "ready", "patch": str(agent.patch_path(ident)), "files": touched}
         res.update(status="pr", pr=url, files=touched)
         if merge_docs and writes.allowed("merge") and not res.get("changes") and \
-                all(f.endswith(".md") for f in touched) and not remarks and not extra and not cfg.get("manual_merge") \
-                and len(diff.splitlines()) < settings.loop()["max_merge_lines"] \
-                and not re.search(settings.loop()["sensitive"], "\n".join(touched)):
+                all(f.endswith(".md") for f in touched) and not remarks and not extra:
             try:
-                writes.pr_merge(repo, url, cwd=settings.workdir())
-                res["status"] = "merged_doc"
-            except (RuntimeError, PermissionError) as ex:
-                res["merge"] = f"refused: {str(ex)[:200]}"
+                view = review.fresh(url, git(d, "ls-remote", "origin", f"refs/heads/agent/{n}-{slug(t['title'])}")
+                                    .split()[0])
+                found = review.safeguards(repo, cfg, view, diff, {"green": True, "proof": {"ok": True,
+                                          "measured": True}}, res)
+                if not any(found.values()):
+                    writes.pr_merge(repo, url, view["headRefOid"], cwd=settings.workdir())
+                    res["status"] = "merged_doc"
+            except (RuntimeError, PermissionError, IndexError) as ex:
+                res["merge"] = f"not merged: {str(ex)[:200]}"
         return res
     except Exception as ex:
         out = {**res, "status": "error", "step": step, "detail": str(ex)[:400], "transient": retry.transient(ex)}

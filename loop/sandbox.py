@@ -41,10 +41,19 @@ def wrapper(mode, work, writable=(), read_only_work=False):
     if not shutil.which("bwrap"):
         raise Unavailable('bubblewrap (bwrap) is not installed; set sandbox = "none" only if the command isolates itself')
     out = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--die-with-parent"]
+    # the home is read-only: package managers keep their caches in the private /tmp
+    for variable in ("XDG_CACHE_HOME", "UV_CACHE_DIR", "npm_config_cache"):
+        out += ["--setenv", variable, f"/tmp/cache/{variable.lower()}"]
     for folder in writable:
         path = os.path.expanduser(folder)
         if os.path.isdir(path):
             out += ["--bind", path, path]
+    # a shared clone borrows the objects of its source, which may live under the hidden /tmp
+    try:
+        for folder in Path(work, ".git", "objects", "info", "alternates").read_text().split():
+            out += ["--ro-bind", folder, folder]
+    except OSError:
+        pass
     out += ["--ro-bind" if read_only_work else "--bind", work, work]
     for folder in (*SECRET_FOLDERS, os.environ.get("XDG_RUNTIME_DIR") or ""):
         path = os.path.expanduser(folder)

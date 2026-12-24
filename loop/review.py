@@ -521,6 +521,8 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
         doubts.append("the first review asks for a second opinion: " + "; ".join(map(str, reasons))[:800])
     if verdict in ("merge", "changes") and (answer or {}).get("real_send"):
         doubts.append("first review: merging could send, pay or publish for real")
+    if verdict == "merge" and reviewers["first"].get("type") != "command":
+        doubts.append("the first reviewer cannot open the repository: its merge is only an opinion")
     if verdict == "merge" and missing_items(answer):
         doubts.append('first review says "merge" without having found: ' + ", ".join(missing_items(answer))[:400])
     if not doubts and verdict == "merge":

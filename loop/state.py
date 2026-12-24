@@ -101,7 +101,7 @@ def to_try(prev):
         return True
     status = prev.get("status")
     if status == "ready":       # a diff waiting for the write switches
-        return writes.allowed("push") and writes.allowed("pr")
+        return all(writes.allowed(k) for k in ("push", "pr", "label"))
     if status == "changes":
         return not prev.get("chances")
     if status == "abandoned":

@@ -13,7 +13,7 @@ import common
 import config
 import triage
 import writes
-from loop import checks, fix, review, run, sandbox, settings, state
+from loop import agent, checks, fix, review, run, sandbox, settings, state
 
 FIXED = "def add(a, b):\n    return a + b\n"
 BROKEN = "def add(a, b):\n    return a + b + 1\n"
@@ -31,8 +31,9 @@ class World(unittest.TestCase):
     """A repository "acme/shop" with one bug, and an estimate that says the agent can fix it."""
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="loop-test-", dir=Path.home() if os.access(Path.home(), os.W_OK) else None))
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        folder = tempfile.TemporaryDirectory(prefix="loop-test-", ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
         (self.tmp / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@localhost\n[init]\n\tdefaultBranch = main\n")
         bin_ = self.tmp / "bin"
         bin_.mkdir()
@@ -51,7 +52,7 @@ class World(unittest.TestCase):
         (seed / "calc.py").write_text(BROKEN)
         git(seed, "add", "-A")
         git(seed, "commit", "-qm", "init")
-        self.bare, self.clone = self.tmp / "bare.git", self.tmp / "shop"
+        self.bare, self.clone = self.tmp / "acme" / "shop.git", self.tmp / "shop"
         subprocess.run(["git", "clone", "-q", "--bare", str(seed), str(self.bare)], check=True)
         subprocess.run(["git", "clone", "-q", str(self.bare), str(self.clone)], check=True)
         (self.tmp / "home").mkdir()
@@ -154,22 +155,22 @@ class Ticket(World):
         self.assertIn("test_add.py", Path(r["patch"]).read_text())
 
     def test_pull_request_with_the_switches(self):
-        self.allow("push", "pr")
+        self.allow("push", "pr", "label")
         r = self.one_ticket()
         self.assertEqual(r["status"], "pr", r)
         self.assertEqual(self.branches(), ["agent/1-add-returns-the-wrong-sum", "main"])
-        self.assertEqual(self.written(), [("pr", "create")])
+        self.assertEqual(self.written(), [("label", "create"), ("pr", "create")])
         self.assertIn("test fails without the fix", r["proof"]["detail"])
 
     def test_a_test_that_passes_without_the_fix_is_refused_twice_then_rejected(self):
-        self.allow("push", "pr")
+        self.allow("push", "pr", "label")
         self.agent(FIXED, WEAK)
         r = self.one_ticket()
         self.assertEqual((r["status"], r["chances"]), ("rejected", 1), r)
         self.assertEqual((self.written(), self.branches()), ([], ["main"]))
 
     def test_local_review_blocks(self):
-        self.allow("push", "pr")
+        self.allow("push", "pr", "label")
         r = self.one_ticket({"blocking": ["regression"], "remarks": []})
         self.assertEqual(r["status"], "rejected")
         self.assertEqual(self.written(), [])
@@ -194,6 +195,54 @@ class Ticket(World):
         subprocess.run([*wrap, "sh", "-c", f"echo x > inside; echo x > {outside}"], capture_output=True)
         self.assertTrue((work / "inside").exists())
         self.assertFalse(outside.exists())
+
+
+class Fixes(World):
+    """Cases a review of the port found."""
+
+    @unittest.skipUnless(shutil.which("bwrap") and subprocess.run(
+        ["bwrap", "--ro-bind", "/", "/", "true"], capture_output=True).returncode == 0, "bubblewrap not usable here")
+    def test_pull_request_through_the_default_sandbox(self):
+        self.agent(FIXED, TEST, sandbox_mode="auto")
+        # the fake agent script lives in the temporary folder, which the sandbox hides
+        config.load()["loop"]["fix"]["writable"] = [str(self.tmp)]
+        self.allow("push", "pr", "label")
+        r = self.one_ticket()
+        self.assertEqual(r["status"], "pr", r)
+        code, out = checks.run_shell('echo "$UV_CACHE_DIR" && mkdir -p "$UV_CACHE_DIR"', str(self.clone), 60)
+        self.assertEqual(code, 0, out)
+
+    def test_the_gate_stops_a_running_agent(self):
+        config.load()["loop"]["fix"]["command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        with self.assertRaises(agent.Unavailable):
+            agent.run(str(self.clone), "true", "p", gate=lambda: "machine wanted back")
+
+    def test_entry_drops_an_estimate_once_the_issue_is_settled(self):
+        runs = config.runs_dir()
+        folder = runs / "2026-02-02-acme_shop"
+        folder.mkdir(parents=True)
+        (folder / "1.json").write_text(json.dumps({"n": 1, "title": "sum", "verdict": {"verdict": "done"}}))
+        out = subprocess.run([sys.executable, str(common.ROOT / "estimate.py"), "2026-02-02"], capture_output=True,
+                             text=True, env={**os.environ, "ISSUE_TRIAGE_CONFIG": str(self.config_file())})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(state.candidates({}, settings.repositories()), [])
+
+    def config_file(self):
+        f = self.tmp / "estimate.toml"
+        f.write_text(f'[output]\nruns_dir = "{config.runs_dir()}"\n')
+        return f
+
+    def test_push_refused_when_origin_is_another_repository(self):
+        self.allow("push")
+        self.assertRaises(PermissionError, writes.push, "acme/other", str(self.clone), str(self.bare), "agent/1-x")
+
+    def test_documentation_merge_keeps_the_safeguards(self):
+        script = self.tmp / "agent.py"
+        script.write_text("from pathlib import Path\nPath('CLAUDE.md').write_text('x')\nPath('a.md').write_text('x')\n")
+        self.allow("push", "pr", "label", "merge")
+        r = self.one_ticket()
+        self.assertEqual(r["status"], "pr", r)
+        self.assertNotIn(("pr", "merge"), self.written())
 
 
 class Guards(unittest.TestCase):
@@ -221,7 +270,7 @@ class Review(World):
 
     def opened(self, first, second=None):
         self.agent(FIXED, TEST, reviewers={"first": first, "second": second or {}})
-        self.allow("push", "pr")
+        self.allow("push", "pr", "label")
         self.assertEqual(self.one_ticket()["status"], "pr")
 
     def passes(self):

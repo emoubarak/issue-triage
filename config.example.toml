@@ -64,6 +64,20 @@ choices_file = ""      # optional JSON {"hide": {"repos": [], "owners": []}, "lo
 pause_command = []     # exits 0 while the loop must pause
 busy_lock = ""         # a lock file another job holds
 summary_file = ""      # one line per run; environment variables are expanded
+label = "agent-local"          # label of the loop's pull requests
+go_label = "needs-go"          # a pull request that waits for you
+legacy_review_label = ""       # an older label meaning "to be reviewed"
+signature = "Written by issue-triage"   # in commits; other commits on a pull request are never overwritten
+legacy_signatures = []
+legacy_markers = []            # marks of older automatic comments
+max_code_lines = 400           # larger diffs are refused
+max_doc_lines = 100            # documentation tickets estimated above this are left out
+max_merge_lines = 200          # larger changes need the second reviewer
+error_days = 3
+clone_root = ""                # where discovery clones (default: [clones] root)
+workdir = ""                   # throwaway clones (default: next to the runs)
+# sensitive = "..."            # regex of file names the first reviewer cannot merge alone (default in config.py)
+# real_send = "..."            # regex of file names that may send or pay (default in config.py)
 
 [loop.fix]
 # The coding agent. type = "command" runs it in a sandboxed clone; type = "runner" calls your own isolation

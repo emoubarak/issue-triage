@@ -51,6 +51,8 @@ elif verb == ["pr", "list"]:
 elif verb == ["pr", "view"]:
     print(json.dumps(view(next(p for p in world["prs"] if p["url"] == args[2]))))
 elif verb == ["pr", "create"]:
+    if option("--label") not in world.get("labels", []):
+        sys.exit("could not add label: not found")
     url = f"https://github.com/acme/shop/pull/{len(world['prs']) + 1}"
     world["prs"].append({"url": url, "state": "OPEN", "headRefName": option("--head"), "body": option("--body"),
                          "labels": [{"name": option("--label")}]})
@@ -61,7 +63,10 @@ elif verb in (["pr", "merge"], ["pr", "close"]):
         if p["url"] == args[2]:
             p["state"] = "MERGED" if verb[1] == "merge" else "CLOSED"
     save()
-elif verb in (["pr", "comment"], ["pr", "edit"], ["label", "create"], ["issue", "comment"], ["issue", "close"]):
+elif verb == ["label", "create"]:
+    world.setdefault("labels", []).append(args[2])
+    save()
+elif verb in (["pr", "comment"], ["pr", "edit"], ["issue", "comment"], ["issue", "close"]):
     pass
 else:
     sys.exit(f"fake gh: unknown command {args[:3]}")

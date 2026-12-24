@@ -171,7 +171,14 @@ def convert(old, repos=None, attempts=None):
 
 
 def old_loop_busy(old):
-    """The old runs hold these locks while they work."""
+    """The old runs hold these locks, but the continuous one works on a ticket without any: processes are read too."""
+    for f in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = f.read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        if args and "python" in args[0] and any(Path(a).name in ("boucle.py", "relire.py") for a in args[1:]):
+            return True
     for name in ("hebdo.lock", "relectures-sonnet.lock"):
         if (old / name).exists():
             with open(old / name, "a") as f:

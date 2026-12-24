@@ -2,7 +2,7 @@
 credentials, and the loop itself does every write.
 
 [loop.fix] type = "command": any command line agent ({prompt} or stdin), run by the loop in a sandboxed clone.
-[loop.fix] type = "runner": an executable that makes its own isolation (see adapters/), called as
+[loop.fix] type = "runner": an executable that makes its own isolation (your own script), called as
     <command> --repo-dir D --base REF --test CMD --time-limit S --out DIR [--patch F]     (task on stdin)
 writing DIR/diff.patch and DIR/report.json {base, test_ok, test_tail, status, outside, error, model}. Exit code 3: no
 model available, nothing ran.
@@ -49,9 +49,9 @@ def run(d, test, prompt, start=None, gate=None):
     out.mkdir(parents=True)
     began = time.time()
     if fix["type"] == "runner":
-        _runner(fix, d, test, prompt, start, out)
+        _runner(fix, d, test, prompt, start, out, gate)
     else:
-        _command(fix, d, test, prompt, start, out)
+        _command(fix, d, test, prompt, start, out, gate)
     rep = settings.read_json(out / "report.json", None)
     if rep is None:
         raise RuntimeError("the fix agent wrote no report")
@@ -60,22 +60,24 @@ def run(d, test, prompt, start=None, gate=None):
     return ident, rep.get("model") or "?"
 
 
-def _runner(fix, d, test, prompt, start, out):
+def _runner(fix, d, test, prompt, start, out, gate):
     argv = [os.path.expanduser(x) for x in fix["command"]]
     argv += ["--repo-dir", d, "--base", "origin/HEAD", "--test", test, "--time-limit", str(fix["time_limit"]),
              "--out", str(out)] + (["--patch", str(start)] if start else [])
     try:
-        r = subprocess.run(argv, input=prompt, capture_output=True, text=True, env=sandbox.environment(),
-                           timeout=fix["time_limit"] + 900)
-    except (OSError, subprocess.TimeoutExpired) as ex:
-        raise Unavailable(f"fix runner: {type(ex).__name__} {str(ex)[:150]}") from ex
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, env=sandbox.environment(), start_new_session=True)
+        stdout, stderr = engine.communicate(process, prompt, fix["time_limit"] + 900, gate)
+    except (OSError, engine.EngineError) as ex:
+        raise Unavailable(f"fix runner: {str(ex)[:150]}") from ex
+    r = subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
     if r.returncode == 3:
         raise Unavailable("no model available: " + (r.stdout[-200:] + r.stderr[-200:]).strip())
     if r.returncode:
         raise RuntimeError(f"the fix runner failed (code {r.returncode}): " + (r.stdout + r.stderr)[-400:].strip())
 
 
-def _command(fix, d, test, prompt, start, out):
+def _command(fix, d, test, prompt, start, out, gate):
     base = subprocess.run(["git", "-C", d, "rev-parse", "origin/HEAD"], capture_output=True, text=True,
                           check=True).stdout.strip()
     applied = start.read_text() if start else ""
@@ -88,7 +90,7 @@ def _command(fix, d, test, prompt, start, out):
         wrap = sandbox.wrapper(fix["sandbox"], work, fix["writable"])
         error = ""
         try:
-            engine.ask(fix, prompt, fix["time_limit"], cwd=work, env=sandbox.environment(), wrap=wrap)
+            engine.ask(fix, prompt, fix["time_limit"], cwd=work, env=sandbox.environment(), wrap=wrap, stop=gate)
         except engine.EngineError as ex:
             if ex.limit:
                 raise Unavailable(str(ex)) from ex

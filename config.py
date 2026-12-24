@@ -23,7 +23,7 @@ DEFAULTS = {
         "signature": "Written by issue-triage", "legacy_signatures": [], "legacy_markers": [],
         "max_code_lines": 400, "max_doc_lines": 100, "max_merge_lines": 200, "error_days": 3,
         "sensitive": r"(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)(CLAUDE|AGENTS)\.md$|(^|/)systemd/|\.(timer|service)$|cron",
-        "real_send": r"publi(er|cation|sh)|poster|telegram|smtp|mail|payment|paiement|stripe|billing|invoice|send",
+        "real_send": r"envoi|factur|publi(er|cation|sh)|poster|telegram|smtp|mail|payment|paiement|stripe|billing|invoice|send",
         "pause_command": [], "busy_lock": "", "summary_file": "", "workdir": "",
         # fix: {type = "command", command = [...]} run in an isolated copy, or {type = "runner", command = [...]}
         "fix": {"type": "", "command": [], "time_limit": 1500, "sandbox": "auto", "writable": []},
@@ -75,7 +75,25 @@ def load():
     if named and not path.exists():
         raise SystemExit(f"configuration file not found: {path}")
     data = tomllib.loads(path.read_text()) if path.exists() else {}
-    return {section: _merge(values, data.get(section, {})) for section, values in DEFAULTS.items()}
+    out = {section: _merge(values, data.get(section, {})) for section, values in DEFAULTS.items()}
+    chosen = out["engine"]
+    if chosen.get("type") == "openai":
+        out["model"] = {"url": chosen.get("base_url", ""), "name": chosen.get("model", ""),
+                        "api_key_env": chosen.get("api_key_env", ""), "extra_body": chosen.get("extra_body", {})}
+    _secrets()
+    return out
+
+
+def _secrets():
+    """secrets.env next to the configuration (KEY=value lines); the environment wins."""
+    try:
+        lines = (base_dir() / "secrets.env").read_text().splitlines()
+    except OSError:
+        return
+    for line in lines:
+        key, sep, value = line.strip().removeprefix("export ").partition("=")
+        if sep and key and not key.startswith(("#", "ISSUE_TRIAGE_ALLOW_")):
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
 def _merge(defaults, given):

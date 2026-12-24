@@ -9,6 +9,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 import urllib.request
 
 LIMIT = re.compile(r"usage limit|rate.?limit|limit reached|quota|resource_exhausted|overloaded|\b(402|429|529)\b|credit"
@@ -19,9 +20,9 @@ RETRY_AFTER = re.compile(r"retry-after:\s*(\d{9,11})")
 class EngineError(Exception):
     """`limit`: a usage limit or overload, nothing is counted against the caller. `retry_at`: epoch, if known."""
 
-    def __init__(self, message, limit=False, retry_at=None):
+    def __init__(self, message, limit=False, retry_at=None, stopped=""):
         super().__init__(message)
-        self.limit, self.retry_at = limit, retry_at
+        self.limit, self.retry_at, self.stopped = limit, retry_at, stopped
 
 
 def configured(engine):
@@ -32,16 +33,31 @@ def name(engine):
     return engine.get("name") or engine.get("model") or " ".join(engine.get("command", [])[:2]) or "none"
 
 
-def ask(engine, prompt, timeout=600, cwd=None, env=None, wrap=()):
+def communicate(process, text, timeout, stop=None):
+    """process.communicate that also ends when stop() returns a reason. Raises EngineError; the group is killed."""
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            return process.communicate(text, timeout=min(5, max(0.1, end - time.monotonic())) if stop else timeout)
+        except subprocess.TimeoutExpired as error:
+            text = None     # already sent
+            why = stop() if stop else ""
+            if why or time.monotonic() >= end:
+                _kill(process)
+                process.communicate()
+                raise EngineError(why or f"no answer in {timeout} s", limit=bool(why), stopped=why) from error
+
+
+def ask(engine, prompt, timeout=600, cwd=None, env=None, wrap=(), stop=None):
     kind = (engine or {}).get("type")
     if kind == "command":
-        return _command(engine, prompt, timeout, cwd, env, wrap)
+        return _command(engine, prompt, timeout, cwd, env, wrap, stop)
     if kind == "openai":
         return _openai(engine, prompt, timeout)
     raise EngineError('no engine configured: set type = "command" or "openai"')
 
 
-def _command(engine, prompt, timeout, cwd, env, wrap):
+def _command(engine, prompt, timeout, cwd, env, wrap, stop=None):
     argv = list(engine.get("command") or [])
     if not argv:
         raise EngineError("engine command is empty")
@@ -52,12 +68,7 @@ def _command(engine, prompt, timeout, cwd, env, wrap):
                                    text=True, cwd=cwd, env=env, start_new_session=True)
     except OSError as error:
         raise EngineError(f"{argv[0]}: {type(error).__name__}", limit=True) from error
-    try:
-        out, err = process.communicate("" if inline else prompt, timeout=timeout)
-    except subprocess.TimeoutExpired as error:
-        _kill(process)
-        process.communicate()
-        raise EngineError(f"{argv[0]}: no answer in {timeout} s") from error
+    out, err = communicate(process, "" if inline else prompt, timeout, stop)
     _kill(process)   # whatever it left running
     if process.returncode != 0:
         text = (err or out or "")[-400:].strip()
