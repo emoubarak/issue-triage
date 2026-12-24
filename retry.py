@@ -55,7 +55,7 @@ def sh(cmd, cwd=None, check=False, attempts=4):
     """Run a command and return its output. For gh and for git commands that use the network, a failure is transient
     unless it is an explicit refusal, and is tried 4 times (5 s, 10 s, 15 s apart). check=True raises Transient or
     RuntimeError with stderr."""
-    network = cmd[0] == "gh" or (cmd[0] == "git" and any(a in ("fetch", "clone", "ls-remote") for a in cmd))
+    network = cmd[0] == "gh" or (cmd[0] == "git" and any(a in ("fetch", "push", "clone", "ls-remote") for a in cmd))
     for attempt in range(attempts if network else 1):
         # errors="replace": `git show` can print bytes that are not UTF-8
         r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="replace")
@@ -82,6 +82,8 @@ def post_json(url, body, headers, timeout=900):
 def model_ready(wait=600):
     """Wait until the model answers a real one-token request (a proxy can answer /models while the model behind it
     returns 502). False if it has not answered after `wait` seconds."""
+    if (config.load().get("engine") or {}).get("type") == "command":
+        return True
     model = config.load()["model"]
     body = {"model": model["name"], "messages": [{"role": "user", "content": "ok"}], "max_tokens": 1,
             **model["extra_body"]}

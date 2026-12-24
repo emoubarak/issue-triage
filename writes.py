@@ -1,30 +1,115 @@
-"""The only place that writes to GitHub.
+"""The only module that writes to GitHub. Every kind of write has its own environment variable, all unset by default:
+ISSUE_TRIAGE_ALLOW_PUSH, _PR, _COMMENT, _LABEL, _CLOSE, _MERGE.
 
-Every write is off unless its own environment variable is set to 1:
-
-    ISSUE_TRIAGE_ALLOW_COMMENT=1    post a comment on an issue
-    ISSUE_TRIAGE_ALLOW_CLOSE=1      close an issue
+Comments and issue closing are also used by close.py on the repositories the owner listed. Everything the fix loop does
+(push, pull request, label, merge, closing a pull request) additionally requires a private or internal repository,
+read from GitHub right before the write: an unknown visibility refuses it, so nothing is ever pushed or merged on a
+public repository.
 """
 import os
 
 import retry
 
-
-def allowed(action):
-    return os.environ.get(f"ISSUE_TRIAGE_ALLOW_{action.upper()}") == "1"
+FLAGS = {kind: f"ISSUE_TRIAGE_ALLOW_{kind.upper()}" for kind in ("push", "pr", "comment", "label", "close", "merge")}
 
 
-def _require(action):
-    if not allowed(action):
-        raise PermissionError(f"GitHub write '{action}' is off (ISSUE_TRIAGE_ALLOW_{action.upper()} is not 1)")
+def allowed(kind):
+    return os.environ.get(FLAGS[kind]) == "1"
 
 
-def comment(repo, n, body):
-    _require("comment")
-    retry.sh(["gh", "issue", "comment", str(n), "--repo", repo, "--body", body], check=True, attempts=1)
+def is_private(repo):
+    """True only if GitHub says so. Any error means no."""
+    try:
+        out = retry.sh(["gh", "repo", "view", repo, "--json", "visibility", "--jq", ".visibility"], check=True)
+    except (RuntimeError, OSError):
+        return False
+    return out.strip() in ("PRIVATE", "INTERNAL")
 
 
-def close(repo, n, completed):
-    _require("close")
-    retry.sh(["gh", "issue", "close", str(n), "--repo", repo, "--reason", "completed" if completed else "not planned"],
-             check=True)
+def _gate(kind):
+    if not allowed(kind):
+        raise PermissionError(f"GitHub write refused: set {FLAGS[kind]}=1 to allow it")
+
+
+def _private(repo):
+    if not is_private(repo):
+        raise PermissionError(f"{repo}: not a private repository (or unreadable): the loop never writes to it")
+
+
+def _write(kind, args, cwd=None):
+    _gate(kind)
+    return retry.sh(args, cwd=cwd, check=True)
+
+
+def comment(repo, number, body):
+    _write("comment", ["gh", "issue", "comment", str(number), "--repo", repo, "--body", body])
+
+
+def close(repo, number, completed):
+    _write("close", ["gh", "issue", "close", str(number), "--repo", repo,
+                     "--reason", "completed" if completed else "not planned"])
+
+
+# --- the fix loop: private repositories only -------------------------------------------------------------------------
+
+def issue_comment(repo, number, body):
+    _private(repo)
+    comment(repo, number, body)
+
+
+def issue_close(repo, number, completed):
+    _private(repo)
+    close(repo, number, completed)
+
+
+def push(repo, clone, url, branch):
+    """Force-push HEAD of `clone` to the loop's own branch."""
+    _gate("push")
+    _private(repo)
+    if not branch.startswith("agent/"):
+        raise PermissionError(f"the loop only pushes agent/ branches, not {branch}")
+    retry.sh(["git", "-C", clone, "push", "-q", url, f"+HEAD:refs/heads/{branch}"], check=True)
+
+
+def pr_create(repo, branch, title, label, body):
+    _gate("pr")
+    _private(repo)
+    return _write("pr", ["gh", "pr", "create", "--repo", repo, "--head", branch, "--title", title, "--label", label,
+                         "--body", body]).strip()
+
+
+def pr_body(repo, url, body):
+    _private(repo)
+    _write("pr", ["gh", "pr", "edit", url, "--body", body])
+
+
+def pr_comment(repo, url, body):
+    _private(repo)
+    _write("comment", ["gh", "pr", "comment", url, "--body", body])
+
+
+def label_create(repo, name, color, description):
+    """Fails quietly when the label exists."""
+    _gate("label")
+    _private(repo)
+    retry.sh(["gh", "label", "create", name, "--repo", repo, "--color", color, "--description", description])
+
+
+def pr_labels(repo, url, add=None, remove=None):
+    _private(repo)
+    args = (["--add-label", add] if add else []) + (["--remove-label", remove] if remove else [])
+    _write("label", ["gh", "pr", "edit", url, *args])
+
+
+def pr_merge(repo, url, head=None, cwd=None):
+    """Squash merge; `head` pins the commit that was reviewed. Run outside any clone so only GitHub's branch goes."""
+    _gate("merge")
+    _private(repo)
+    pin = ["--match-head-commit", head] if head else []
+    _write("merge", ["gh", "pr", "merge", url, "--squash", "--delete-branch", *pin], cwd=cwd)
+
+
+def pr_close(repo, url, delete_branch, cwd=None):
+    _gate("close")
+    _private(repo)
+    _write("close", ["gh", "pr", "close", url, *(["--delete-branch"] if delete_branch else [])], cwd=cwd)

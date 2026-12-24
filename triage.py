@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
+import engine  # noqa: E402
 import retry  # noqa: E402
 import similar  # noqa: E402
 
@@ -142,6 +143,13 @@ def read_json(text):
 def ask(system, content, max_tokens=1500):
     """(JSON answer, token usage, model name). Transient errors are tried 3 times (30 s then 90 s apart)."""
     global _JSON_MODE
+    chosen = config.load().get("engine") or {}
+    if chosen.get("type") == "command":   # a command line agent instead of an endpoint
+        try:
+            text = engine.ask(chosen, f"{system}\n\n---\n\n{content}", 900)
+        except engine.EngineError as error:
+            raise (retry.Transient if error.limit else RuntimeError)(str(error)) from error
+        return read_json(text), {}, engine.name(chosen)
     model = config.load()["model"]
     url = model["url"].rstrip("/") + "/chat/completions"
     body = {"model": model["name"], "messages": [{"role": "system", "content": system},

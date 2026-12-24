@@ -46,16 +46,17 @@ def comment_body(result):
             f"\nReopen it if this is wrong. Model: `{result.get('model', '?')}`.")
 
 
-def close_all(runs, say=print):
-    """Return the keys ("owner/name#n") that were closed."""
+def close_all(runs, say=print, repos=None, skip=()):
+    """Return the keys ("owner/name#n") that were closed. `repos` replaces the [close] list (the fix loop passes its
+    private repositories); `skip` holds keys another part of the loop owns."""
     ledger_file = runs / "closed.json"
     ledger = json.loads(ledger_file.read_text()) if ledger_file.exists() else {}
-    listed = {r.lower() for r in config.load()["close"]["repos"]}
+    listed = {r.lower() for r in (config.load()["close"]["repos"] if repos is None else repos)}
     live = writes.allowed("close")
     closed = []
     for (repo, n), (result, triaged) in sorted(latest_closable(runs).items()):
         key = f"{repo}#{n}"
-        if repo.lower() not in listed or key in ledger:
+        if repo.lower() not in listed or key in ledger or key in skip:
             continue
         try:
             issue = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json",
