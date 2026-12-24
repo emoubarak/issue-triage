@@ -6,6 +6,7 @@ import re
 import time
 
 import config
+import writes
 from loop import settings
 
 VERSION = 1                 # raise it to give every rejected ticket one more try (new model, new rules)
@@ -100,7 +101,7 @@ def to_try(prev):
         return True
     status = prev.get("status")
     if status == "ready":       # a diff waiting for the write switches
-        return True
+        return writes.allowed("push") and writes.allowed("pr")
     if status == "changes":
         return not prev.get("chances")
     if status == "abandoned":
