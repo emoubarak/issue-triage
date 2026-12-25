@@ -2,3 +2,6 @@ config.toml
 runs/
 __pycache__/
 .env
+
+# your settings and data, never committed to this repository
+/instance/
