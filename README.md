@@ -1,6 +1,6 @@
 # issue-triage
 
-<p align="center"><img src="docs/banner.svg" alt="issue-triage: which open issues are already done" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="issue-triage: which open issues are already done" width="640"></p>
 
 [![tests](https://github.com/emoubarak/issue-triage/actions/workflows/tests.yml/badge.svg)](https://github.com/emoubarak/issue-triage/actions/workflows/tests.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -17,6 +17,7 @@ You need Linux with bash, Python 3.11 or later, git, and `gh` logged in for real
 
 ```sh
 git clone https://github.com/emoubarak/issue-triage
+mkdir -p ~/.local/bin
 ln -s "$PWD/issue-triage/issue-triage" ~/.local/bin/issue-triage
 issue-triage install      # writes ~/.config/issue-triage/config.toml and a weekly timer, not enabled
 issue-triage doctor
@@ -32,9 +33,31 @@ cd issue-triage && python3 tests/demo.py
 ```
 
 This builds a synthetic repository, replaces `gh` with a fake and the model with a local server that returns canned
-answers, then runs `run.sh`. The answers are canned, the format is real:
+answers, then runs `run.sh`. The answers are canned, the format is real (Markdown links and bold removed below):
 
-<p align="center"><img src="docs/demo.svg" alt="Review queue printed by tests/demo.py: one issue to close, one to decide, one not started" width="90%"></p>
+```text
+$ python3 tests/demo.py
+...
+# Issue triage queue (2026-12-25)
+
+3 issues triaged, nothing changed on GitHub. To close: 1 | To decide: 1 | Partial: 0 |
+Not started: 1 | Unclear or low score: 0 | Errors: 0
+
+## To close (both passes agree) (1)
+- acme/shop#1 done 95  Add `format_price` helper
+  format_price exists in shop.py.
+  Counter-argument (close): Nothing is missing.
+
+## To decide (the counter-argument says keep) (1)
+- acme/shop#3 done 85  Validate the `quantity` field
+  Negative quantities are rejected.
+  Counter-argument (keep): No test covers the negative case.
+
+## Not started (1)
+- acme/shop#2 not_started 0  Export orders to CSV
+  No export code.
+  Remaining: The export and its header.
+```
 
 <details>
 <summary>Part of the queue as written in Markdown</summary>
