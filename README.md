@@ -1,5 +1,62 @@
 # issue-triage
 
+<p align="center"><img src="docs/banner.svg" alt="issue-triage: which open issues are already done" width="100%"></p>
+
+[![tests](https://github.com/emoubarak/issue-triage/actions/workflows/tests.yml/badge.svg)](https://github.com/emoubarak/issue-triage/actions/workflows/tests.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+**Find out which open issues are already done, with the evidence to check each verdict before you close it.**
+
+- **Evidence on disk.** Each verdict comes with a dossier: the commits that cite the issue, their diffs, and where its identifiers are today.
+- **Read-only triage.** It writes nothing to GitHub. Closing and fixing are separate optional steps, every write off by default.
+- **Your model.** A command line agent or any OpenAI-compatible endpoint. Python standard library only.
+
+## Install
+
+You need Linux with bash, Python 3.11 or later, git, and `gh` logged in for real use ([all requirements](#requirements)).
+
+```sh
+git clone https://github.com/emoubarak/issue-triage
+ln -s "$PWD/issue-triage/issue-triage" ~/.local/bin/issue-triage
+issue-triage install      # writes ~/.config/issue-triage/config.toml and a weekly timer, not enabled
+issue-triage doctor
+```
+
+`issue-triage install --enable` schedules the weekly read-only pass. `issue-triage uninstall` removes the units. There
+is no `serve`: this tool has no web page.
+
+First run, with no account and no model:
+
+```sh
+cd issue-triage && python3 tests/demo.py
+```
+
+This builds a synthetic repository, replaces `gh` with a fake and the model with a local server that returns canned
+answers, then runs `run.sh`. The answers are canned, the format is real:
+
+<p align="center"><img src="docs/demo.svg" alt="Review queue printed by tests/demo.py: one issue to close, one to decide, one not started" width="90%"></p>
+
+<details>
+<summary>Part of the queue as written in Markdown</summary>
+
+```markdown
+## To close (both passes agree) (1)
+
+- [acme/shop#1](https://github.com/acme/shop/issues/1) **done 95** Add `format_price` helper
+  format_price exists in shop.py.
+  Counter-argument (close): Nothing is missing.
+
+## To decide (the counter-argument says keep) (1)
+
+- [acme/shop#3](https://github.com/acme/shop/issues/3) **done 85** Validate the `quantity` field
+  Negative quantities are rejected.
+  Counter-argument (keep): No test covers the negative case.
+```
+
+</details>
+
+## What it does
+
 Triage of the open GitHub issues of several accounts and organisations against the current code, for a developer or a
 small team whose backlog has drifted from what is already merged. A script collects the evidence, a language model you
 point it at judges, and a person decides. Triage writes nothing to GitHub. Closing issues, and the loop that fixes the simple ones, are separate optional steps
@@ -30,18 +87,6 @@ with every GitHub write off by default.
 - For the fix loop: a coding agent, and [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox
 - A local clone of each repository, whose `origin/HEAD` is set (`git clone` does that)
 
-## Install
-
-```sh
-git clone https://github.com/emoubarak/issue-triage
-ln -s "$PWD/issue-triage/issue-triage" ~/.local/bin/issue-triage
-issue-triage install      # writes ~/.config/issue-triage/config.toml and a weekly timer, not enabled
-issue-triage doctor
-```
-
-`issue-triage install --enable` schedules the weekly read-only pass. `issue-triage uninstall` removes the units. There
-is no `serve`: this tool has no web page.
-
 ## Use
 
 ```sh
@@ -54,29 +99,6 @@ python3 similar.py "Export fails on empty cart"   # closest existing issues (nee
 
 Output goes to `runs/`: `queue-<date>.md`, `effort-<date>.jsonl`, and one folder per repository and day with the
 dossiers and raw verdicts.
-
-To try it without an account or a model:
-
-```sh
-python3 tests/demo.py
-```
-
-This builds a synthetic repository, replaces `gh` with a fake and the model with a local server that returns canned
-answers, then runs `run.sh`. Part of its output (the answers are canned, the format is real):
-
-```markdown
-## To close (both passes agree) (1)
-
-- [acme/shop#1](https://github.com/acme/shop/issues/1) **done 95** Add `format_price` helper
-  format_price exists in shop.py.
-  Counter-argument (close): Nothing is missing.
-
-## To decide (the counter-argument says keep) (1)
-
-- [acme/shop#3](https://github.com/acme/shop/issues/3) **done 85** Validate the `quantity` field
-  Negative quantities are rejected.
-  Counter-argument (keep): No test covers the negative case.
-```
 
 ## Closing issues (optional)
 
@@ -113,7 +135,7 @@ Safeguards, each covered by a test or enforced in one place:
   change, workflows, scheduled tasks, code that sends or pays, commits or comments from someone else. A change that
   would send, pay or publish for real waits for you.
 
-[repos.json and every key](config.example.toml).
+Every key of the loop, `repos_file` included: [config.example.toml](config.example.toml).
 
 ## Configuration
 
