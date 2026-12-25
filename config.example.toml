@@ -59,6 +59,7 @@ repos_file = "repos.json"
 never = []             # repositories the loop never touches
 exclude_orgs = []
 exclude_repos = []
+skip_labels = []                # an issue carrying one of these is estimated but never given to the agent
 discover = false       # add new private repositories by itself
 choices_file = ""      # optional JSON {"hide": {"repos": [], "owners": []}, "loop": {"on": [], "off": []}}
 pause_command = []     # exits 0 while the loop must pause

@@ -18,7 +18,7 @@ DEFAULTS = {
     # triage and estimates: [model] above, or any command line agent here ({type = "command", command = [...]})
     "engine": {},
     "loop": {
-        "repos_file": "repos.json", "never": [], "exclude_orgs": [], "exclude_repos": [], "choices_file": "",
+        "repos_file": "repos.json", "never": [], "exclude_orgs": [], "exclude_repos": [], "skip_labels": [], "choices_file": "",
         "discover": False, "clone_root": "", "label": "agent-local", "go_label": "needs-go", "legacy_review_label": "",
         "signature": "Written by issue-triage", "legacy_signatures": [], "legacy_markers": [],
         "max_code_lines": 400, "max_doc_lines": 100, "max_merge_lines": 200, "error_days": 3,

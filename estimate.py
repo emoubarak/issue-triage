@@ -48,6 +48,13 @@ def context(dossier, result, tests, cfg):
             f"\n# Configuration files at the root: {', '.join(cfg) or 'none'}")
 
 
+def skip_label(ctx):
+    """The first label of the issue listed in [loop] skip_labels, else "". The dossier carries them on one line."""
+    line = next((x for x in ctx.splitlines() if x.startswith("labels: ")), "labels: ")
+    labels = {x.strip() for x in line[len("labels: "):].split(",")}
+    return next((x for x in config.load()["loop"]["skip_labels"] if x in labels), "")
+
+
 def estimate(repo, result, run, ctx, out, failed):
     n, model = result["n"], ""
     try:
@@ -58,6 +65,9 @@ def estimate(repo, result, run, ctx, out, failed):
             failed.append((repo, result, run, ctx, out, None))
     e.update({"repo": repo, "n": n, "title": result["title"], "verdict": result["verdict"]["verdict"],
               "estimated_at": time.time(), "model": model})
+    skipped = skip_label(ctx)
+    if skipped:
+        e.update({"agent_ready": False, "reason": f"label {skipped}"})
     (run / f"{n}.effort.json").write_text(json.dumps(e, ensure_ascii=False, indent=1))
     out.write(json.dumps(e, ensure_ascii=False) + "\n")
     out.flush()
