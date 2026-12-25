@@ -1,0 +1,137 @@
+"""The optional adapters, run as the loop runs them: a command, its input, its exit code. No GPU, no model."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+ADAPTERS = Path(__file__).resolve().parent.parent / "adapters"
+CARD = '''#!/usr/bin/env python3
+import json, os, sys
+STATE = json.loads(os.environ["CARD"])
+NAMES, SLOTS, PSI_PRESSURE = {"m": "slot"}, {"slot": {"pressure_gb": 4}}, 10
+def available(): return STATE.get("free", True), "a game"
+def observe(): return {"model": "m"}
+def mem_gb(): return STATE.get("ram", 32)
+def psi_full(): return 0
+if __name__ == "__main__": print(json.dumps({"quiet_s": STATE.get("quiet")}))
+'''
+
+
+class Swap(BaseHTTPRequestHandler):
+    """llama-swap with one loaded model."""
+    status, slots, cmd = None, [], "launch model"
+
+    def do_GET(self):
+        body = {"/running": {"running": [{"state": "ready", "cmd": self.cmd, "proxy": self.server.url}]},
+                "/status": self.status, "/slots": self.slots}.get(self.path)
+        self.send_response(404 if body is None else 200)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class Adapters(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.dir = Path(self.folder.name)
+        self.server = HTTPServer(("127.0.0.1", 0), Swap)
+        self.server.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        Swap.status, Swap.slots = {"busy": False, "queued": 0}, []
+
+    def run_(self, name, *args, given="", **env):
+        base = {"PATH": os.environ["PATH"], "HOME": str(self.dir), "XDG_RUNTIME_DIR": str(self.dir)}
+        r = subprocess.run([sys.executable, str(ADAPTERS / name), *args], input=given, capture_output=True, text=True,
+                           cwd=self.dir, env={**base, **env}, timeout=30)
+        return r.returncode, r.stdout + r.stderr
+
+    def program(self, name, text):
+        path = self.dir / name
+        path.write_text(text)
+        path.chmod(0o755)
+        return str(path)
+
+    def gate(self, when, *args, card=None):
+        env = {} if card is None else {"EGPU": self.program("egpu", CARD), "CARD": json.dumps(card)}
+        return self.run_("gpu_gate.py", when, "--llama-swap", self.server.url, *args, **env)
+
+    def test_gate_without_an_arbiter_reads_the_models(self):
+        self.assertEqual(self.gate("ready")[0], 0)
+        Swap.status = {"busy": True, "queued": 0}
+        self.assertEqual(self.gate("ready")[0], 1)
+        self.assertEqual(self.gate("watch")[0], 0, "the loop's own request must not stop it")
+        Swap.status = {"busy": True, "queued": 1}
+        self.assertEqual(self.gate("watch")[0], 1)
+        self.assertEqual(self.gate("watch", "--only", "^other")[0], 0)
+
+    def test_gate_falls_back_to_slots(self):
+        Swap.status, Swap.slots = None, [{"is_processing": True}, {"is_processing": True}]
+        self.assertEqual(self.gate("watch")[0], 1)
+
+    def test_gate_with_the_arbiter(self):
+        self.assertEqual(self.gate("ready", card={"quiet": 500})[0], 0)
+        self.assertIn("a game", self.gate("ready", card={"free": False})[1])
+        self.assertIn("5 s ago", self.gate("ready", card={"quiet": 5})[1])
+        self.assertEqual(self.gate("ready", "--calm", "2", card={"quiet": 5})[0], 0)
+        self.assertIn("RAM low", self.gate("ready", card={"ram": 1})[1])
+
+    def test_low_ram_stops_a_ticket_only_when_it_lasts(self):
+        self.assertEqual(self.gate("watch", card={"ram": 1})[0], 0)
+        mark = self.dir / "issue-triage-ram-low"
+        since, now = (float(x) for x in mark.read_text().split())
+        mark.write_text(f"{since - 20} {now}")
+        self.assertEqual(self.gate("watch", card={"ram": 1})[0], 1)
+        self.gate("watch", card={"ram": 32})
+        self.assertFalse(mark.exists())
+
+    def test_an_unreadable_arbiter_does_not_block(self):
+        code, out = self.run_("gpu_gate.py", "ready", EGPU=self.program("broken", "raise OSError('no card')"))
+        self.assertEqual((code, "no card" in out), (0, True))
+
+    def test_routines_paused(self):
+        state = self.dir / "state.json"
+        state.write_text(json.dumps({"pauses": {"night": {}}}))
+        env = {"ROUTINES_STATE": str(state)}
+        self.assertEqual([self.run_("routines_paused.py", t, **env)[0] for t in ("night", "day")], [0, 1])
+        state.write_text("{")
+        self.assertEqual(self.run_("routines_paused.py", "night", **env)[0], 2)
+
+    def test_opencode_reviewer(self):
+        fake = self.program("opencode", '''#!/usr/bin/env python3
+import json, os, sys
+rules = json.load(open("opencode.json"))["permissions"]
+assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"} and "ANTHROPIC_API_KEY" not in os.environ
+for word in ("verdict: ", sys.stdin.read()): print(json.dumps({"type": "text", "part": {"text": word}}))
+''')
+        env = {"OPENCODE": fake, "ANTHROPIC_API_KEY": "x"}
+        self.assertEqual(self.run_("opencode_reviewer.py", "p/m", given="merge", **env), (0, "verdict: merge\n"))
+        self.assertFalse((self.dir / "opencode.json").exists())
+        silent = self.program("silent", "#!/bin/sh\nexit 0\n")
+        self.assertEqual(self.run_("opencode_reviewer.py", "p/m", OPENCODE=silent)[0], 1)
+        self.assertEqual(self.run_("opencode_reviewer.py")[0], 1)
+
+    def test_agy_reviewer(self):
+        fake = self.program("agy", '''#!/usr/bin/env python3
+import json, sys
+denied = json.loads(sys.argv[sys.argv.index("--settings") + 1])["permissions"]["deny"]
+assert "command(*)" in denied and "write_file(*)" in denied
+text = json.loads(sys.stdin.read())["message"]["content"]
+print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": text}}))
+''')
+        self.assertEqual(self.run_("agy_reviewer.py", "m", given="merge", AGY=fake), (0, "merge\n"))
+        failed = self.program("failed", "#!/bin/sh\nexit 3\n")
+        self.assertEqual(self.run_("agy_reviewer.py", "m", AGY=failed)[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

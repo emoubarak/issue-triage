@@ -1,0 +1,25 @@
+# Optional adapters
+
+Ready-made commands for the `config.toml` hooks of the loop. None is used by default and the engine does not import
+them: copy one, or name it in your configuration. Each reads its settings from its arguments.
+
+| File | Hook | What it needs |
+|---|---|---|
+| `opencode_reviewer.py PROVIDER/MODEL` | `[loop.review]` | [OpenCode](https://opencode.ai) |
+| `agy_reviewer.py MODEL` | `[loop.review]` | Antigravity's `agy` command (experimental: not yet tried on a real pull request) |
+| `gpu_gate.py ready` and `gpu_gate.py watch` | `[loop.gate]` | [llama-swap](https://github.com/mostlygeek/llama-swap); optional `egpu` from [local-inference](https://github.com/emoubarak/local-inference) |
+| `routines_paused.py TASK` | `[loop] pause_command` | [routines](https://github.com/emoubarak/routines) |
+
+```toml
+[loop]
+pause_command = ["~/src/issue-triage/adapters/routines_paused.py", "my-task"]
+[loop.gate]
+ready = ["~/src/issue-triage/adapters/gpu_gate.py", "ready"]
+watch = ["~/src/issue-triage/adapters/gpu_gate.py", "watch"]
+[loop.review]
+sandbox = "none"      # these reviewers only get reading tools
+first = { type = "command", command = ["~/src/issue-triage/adapters/opencode_reviewer.py", "provider/model"] }
+```
+
+A reviewer takes the prompt on stdin, prints the model's answer on stdout and exits non-zero without an answer.
+Put `env NAME=value` in front of a command to set a variable for it.

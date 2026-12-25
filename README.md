@@ -198,6 +198,7 @@ relying on it.
 
 - Any dashboard: `issue-triage loop-status` prints the loop's state as JSON.
 - A machine shared with other work: `pause_command`, `busy_lock` and `[loop.gate]` let your own scripts stop the loop.
+  [`adapters/`](adapters/README.md) has ready-made ones: a shared GPU, a paused routine, OpenCode as a reviewer.
 
 ## Design choices
 
