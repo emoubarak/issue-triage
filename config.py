@@ -88,7 +88,7 @@ def load():
 
 
 def _secrets():
-    """secrets.env next to the configuration (KEY=value lines); the environment wins."""
+    """secrets.env next to the configuration (KEY=value lines). Project-scoped API keys override the generic shell env."""
     try:
         lines = (base_dir() / "secrets.env").read_text().splitlines()
     except OSError:
@@ -96,7 +96,11 @@ def _secrets():
     for line in lines:
         key, sep, value = line.strip().removeprefix("export ").partition("=")
         if sep and key and not key.startswith(("#", "ISSUE_TRIAGE_ALLOW_")):
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+            k, v = key.strip(), value.strip().strip("\"'")
+            if k.endswith("_API_KEY"):
+                os.environ[k] = v
+            else:
+                os.environ.setdefault(k, v)
 
 
 def _merge(defaults, given):

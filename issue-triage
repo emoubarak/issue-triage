@@ -31,6 +31,7 @@ MODULES = {
     "loop": ("loop/run.py", "fix issues with a coding agent, one pull request each"),
     "review": ("loop/review.py", "review and merge the pull requests of the loop"),
     "review-external": ("loop/external.py", "read-only pre-review of external pull requests on public repositories"),
+    "retry": ("loop/retry_ticket.py", "clear a rejected/blocked ticket so the loop tries it again"),
     "reestimate": ("loop/reestimate.py", "estimate the open issues again with today's engine"),
     "loop-status": ("loop/status.py", "state of the loop as JSON"),
     "migrate-state": ("migrate_state.py", "convert the run folder of the French fork"),

@@ -637,8 +637,45 @@ def to_review(repos, dry=False):
     return out
 
 
+def check_go_conflicts(repos):
+    """Alert once per head SHA when a PR waiting for 'son GO' (pr-only / MEP) develops a merge conflict."""
+    from loop import external
+    seen = records()
+    go_lbl = settings.loop()["go_label"]
+    for repo in repos:
+        if settings.hidden(repo) or repo.lower() in settings.never():
+            continue
+        try:
+            prs = open_prs(repo)
+        except (RuntimeError, ValueError):
+            continue
+        for p in prs:
+            if not labelled(p, go_lbl):
+                continue
+            url, head = p["url"], p["headRefOid"]
+            rec = seen.get(url) or {}
+            if rec.get("conflict_notified") == head:
+                continue
+            try:
+                v = pr_view(url)
+            except (RuntimeError, ValueError):
+                continue
+            if v.get("mergeable") == "CONFLICTING":
+                external.notify_telegram(
+                    f"⚠️ Merge conflict on {repo}#{v.get('number')} (label '{go_lbl}')\n"
+                    f"{v.get('title', '')}\n{url}"
+                )
+                rec["conflict_notified"] = head
+                keep(url, rec)
+
+
 def review_all(repos, say=print, dry=False, urls=None, stop=lambda: "", redo=False):
     """One pass at a time. A usage limit ends the pass."""
+    if not dry and urls is None:
+        try:
+            check_go_conflicts(repos)
+        except Exception:
+            pass
     config.runs_dir().mkdir(parents=True, exist_ok=True)
     with open(config.runs_dir() / "reviews.lock", "a") as lock:
         try:

@@ -75,6 +75,11 @@ def estimate(repo, result, run, ctx, out, failed):
               "labels": issue_labels(ctx), "estimated_at": time.time(), "model": model})
     if e.get("wrong_repo"):
         e.update({"agent_ready": False, "reason": "wrong repository"})
+        try:
+            import writes
+            writes.issue_labels(repo, n, add=("wrong-repo",))
+        except Exception:
+            pass
     skipped = skip_label(ctx)
     if skipped:
         e.update({"agent_ready": False, "reason": f"label {skipped}"})

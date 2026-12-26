@@ -13,6 +13,8 @@ import shutil
 import sys
 import tempfile
 import time
+import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -50,6 +52,23 @@ def records_file():
 
 def records():
     return settings.read_json(records_file(), {})
+
+
+def notify_telegram(text):
+    """Optional short Telegram ping via ~/.hermes/.env (silent when absent or unreachable)."""
+    env_file = Path.home() / ".hermes/.env"
+    if not env_file.is_file():
+        return
+    try:
+        env = dict(l.split("=", 1) for l in env_file.read_text().splitlines() if "=" in l and not l.startswith("#"))
+        token = env.get("TELEGRAM_BOT_TOKEN", "").strip().strip("\"'")
+        chat = env.get("TELEGRAM_HOME_CHANNEL", "").strip().strip("\"'")
+        if not (token and chat):
+            return
+        body = urllib.parse.urlencode({"chat_id": chat, "text": text[:3800], "disable_web_page_preview": "true"}).encode()
+        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=15).read()
+    except OSError:
+        pass
 
 
 def save_record(url, rec):
@@ -158,6 +177,7 @@ def review_one(repo, cfg, pr, dry=False, say=print):
         rec["posted"] = True
     if not dry:
         save_record(url, rec)
+        notify_telegram(f"🔎 External PR {repo}#{pr['number']} (@{rec['author']})\nVerdict: {rec['verdict']}\n{rec['summary']}\n{url}")
     say(f"- external PR {repo}#{pr['number']} (@{rec['author']}): **{rec['verdict']}** — {rec['summary']}")
     return rec
 

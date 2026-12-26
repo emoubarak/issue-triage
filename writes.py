@@ -114,6 +114,29 @@ def label_create(repo, name, color, description):
     retry.sh(["gh", "label", "create", name, "--repo", repo, "--color", color, "--description", description])
 
 
+def issue_labels(repo, number, add=(), remove=()):
+    """Add/remove labels on an issue (creates missing status labels quietly). Best-effort when ISSUE_TRIAGE_ALLOW_LABEL=1."""
+    if not allowed("label"):
+        return
+    _private(repo)
+    colors = {
+        "agent-wip": ("1d76db", "Agent loop is currently working on this issue"),
+        "agent-pr": ("5319e7", "Pull request opened by the agent loop"),
+        "agent-blocked": ("d93f0b", "Agent loop failed or abandoned after retries"),
+        "wrong-repo": ("fbca04", "Code referenced by this issue lives in another repository"),
+    }
+    for name in add:
+        if name in colors:
+            label_create(repo, name, *colors[name])
+    args = []
+    for name in add:
+        args += ["--add-label", name]
+    for name in remove:
+        args += ["--remove-label", name]
+    if args:
+        _write("label", ["gh", "issue", "edit", str(number), "--repo", repo, *args])
+
+
 def pr_labels(repo, url, add=None, remove=None):
     _private(repo)
     args = (["--add-label", add] if add else []) + (["--remove-label", remove] if remove else [])

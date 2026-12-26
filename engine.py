@@ -12,8 +12,8 @@ import subprocess
 import time
 import urllib.request
 
-LIMIT = re.compile(r"usage limit|rate.?limit|limit reached|quota|resource_exhausted|overloaded|\b(402|429|529)\b|credit"
-                   r"|session limit", re.I)
+LIMIT = re.compile(r"usage limit|rate.?limit|limit reached|quota|resource_exhausted|overloaded|\b(402|429|502|503|529)\b"
+                   r"|credit|session limit|no-route|model unavailable|temporarily unavailable", re.I)
 RETRY_AFTER = re.compile(r"retry-after:\s*(\d{9,11})")
 
 

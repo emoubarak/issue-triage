@@ -146,6 +146,15 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _set_issue_tag(repo, n, dry, add=(), remove=()):
+    if dry:
+        return
+    try:
+        writes.issue_labels(repo, n, add=add, remove=remove)
+    except Exception:
+        pass
+
+
 def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_local=False):
     """`repos`: the repositories of this pass. `gate()`: why the work must stop now, or ""."""
     repo, n = e["repo"], e["n"]
@@ -159,16 +168,20 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
     if prev and prev.get("status") == "abandoned":             # dropped by the reviewer: all redone on the new base
         kept = {k: prev[k] for k in ("abandons", "abandon") if k in prev}
     res, step = {**kept, "version": state.VERSION}, "ticket"
+    _set_issue_tag(repo, n, dry, add=("agent-wip",), remove=("agent-blocked",))
     try:
         t = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json", "title,body,state"],
                                 check=True))
         if t["state"] != "OPEN":
+            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
             return {"status": "already_closed", "version": state.VERSION}
         if not cfg.get("private", True) and not settings.public_issue_trusted(repo, n):
+            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
             return {**res, "status": "rejected",
                     "reasons": ["public repository issue not authored or labelled ready/agent-ok by owner"]}
         git(d, "fetch", "-q", "origin")
         if found := checks.generated(d, base_ref, e.get("files") or []):
+            _set_issue_tag(repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
             return {**res, "status": "rejected", "reasons": [checks.generated_reason(found)]}
         step = "agent"
         note = ("\n  The command runs each test file on its own (`python3 -I file`): yours must exit with an error "
@@ -315,6 +328,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 attempt(brief + second_brief(reasons, diff, applied), agent.patch_path(ident) if applied else None,
                         second=reasons)
                 continue
+            _set_issue_tag(repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
             return {**res, "status": "rejected", "reasons": reasons}
         step = "pr"
         touched, extra, remarks, answer, proven = (info[k] for k in ("touched", "extra", "remarks", "answer", "proof"))
@@ -342,8 +356,10 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                     res.pop(k, None)
             raise
         if url is None:          # dry run or writes off: the diff is ready on disk, nothing was sent
+            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
             return {**res, "status": "ready", "patch": str(agent.patch_path(ident)), "files": touched}
         res.update(status="pr", pr=url, files=touched)
+        _set_issue_tag(repo, n, dry, add=("agent-pr",), remove=("agent-wip", "agent-blocked"))
         if merge_docs and writes.allowed("merge") and not res.get("changes") and \
                 all(f.endswith(".md") for f in touched) and not remarks and not extra:
             try:
@@ -364,4 +380,8 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
             out["unavailable"], out["transient"] = str(ex)[:200], True
         elif out["transient"] and gate and (why := gate()):
             out["unavailable"] = why
+        if out.get("unavailable"):
+            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
+        else:
+            _set_issue_tag(repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
         return out
