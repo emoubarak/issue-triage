@@ -14,7 +14,7 @@ from pathlib import Path
 import retry
 import triage
 import writes
-from loop import agent, checks, review, settings, state
+from loop import agent, checks, review, settings, state, tools
 
 BRIEF = """GitHub issue {repo}#{n}: {title}
 
@@ -173,7 +173,9 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
         step = "agent"
         note = ("\n  The command runs each test file on its own (`python3 -I file`): yours must exit with an error "
                 "when it fails." if test.startswith("python3 -I -c") else "")
-        brief = BRIEF.format(repo=repo, n=n, title=t["title"], body=(t["body"] or "")[:8000], test=test, note=note)
+        graph_ctx = tools.graph_context(d, t["title"], e.get("files") or [])
+        graph_block = f"\n\n# Code graph context (graphify)\n{graph_ctx}\n" if graph_ctx else ""
+        brief = BRIEF.format(repo=repo, n=n, title=t["title"], body=(t["body"] or "")[:8000], test=test, note=note) + graph_block
         ident, model = kept.get("agent"), kept.get("model", "?")
 
         def attempt(text, start=None, second=None):
@@ -286,8 +288,11 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
             blocking, remarks = verdict(answer)
             if blocking:
                 return ["review: " + "; ".join(blocking)], True, {}
+            ui_res = tools.ui_verify(repo, d, cfg, touched)
+            if ui_res["ran"] and not ui_res["ok"]:
+                return [f"UI check failed: {ui_res['detail']}\n{ui_res['output'][-500:]}"], True, {}
             return [], False, {"touched": touched, "extra": extra, "remarks": remarks, "answer": answer,
-                               "proof": proven}
+                               "proof": proven, "ui": ui_res}
 
         while True:
             rep, diff = agent.report(ident)
@@ -308,9 +313,13 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
             return {**res, "status": "rejected", "reasons": reasons}
         step = "pr"
         touched, extra, remarks, answer, proven = (info[k] for k in ("touched", "extra", "remarks", "answer", "proof"))
+        ui_res = info.get("ui") or {}
+        stg_res = tools.staging_verify(repo, cfg, t["title"])
         body = (f"Fixes #{n}\n\n{settings.loop()['signature']} ({model}), **to be reviewed before merging**.\n\n"
                 f"- Test: `{test}`: passes\n- Proof: {proven['detail']}\n"
-                f"- Guardrails: no existing test weakened, no generated file, {checks.code_lines(diff)} lines of code "
+                + (f"- UI check: {ui_res['detail']}\n" if ui_res.get("ran") else "")
+                + (f"- Staging check (browser-agents): {stg_res['detail']}\n" if stg_res.get("ran") else "")
+                + f"- Guardrails: no existing test weakened, no generated file, {checks.code_lines(diff)} lines of code "
                 f"({len(diff.splitlines())} diff lines)\n" +
                 (f"- Suite already red on the base: {res['red_base']}\n" if res.get("red_base") else "") +
                 (f"- Second attempt, the first refused for: {'; '.join(res.get('first') or [])[:600]}\n"

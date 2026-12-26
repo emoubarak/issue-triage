@@ -31,6 +31,7 @@ DEFAULTS = {
         "fix": {"type": "", "command": [], "time_limit": 1500, "sandbox": "auto", "writable": []},
         "review": {"first": {}, "second": {}, "sandbox": "auto", "writable": [], "timeout": 1200},
         "gate": {"ready": [], "watch": []},
+        "browser": {"admin_cmd": ""},
     },
     "output": {"runs_dir": "runs", "index_db": "~/.local/share/issue-triage/similar.sqlite"},
 }

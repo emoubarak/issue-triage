@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
-from loop import chain, external, settings, state  # noqa: E402
+from loop import chain, external, settings, state, tools  # noqa: E402
 
 
 def last_run():
@@ -58,6 +58,7 @@ def collect(asked=()):
                      "ready_only": settings.ready_only(full, cfg),
                      "max_open": settings.repo_max_open(full, cfg),
                      "fix_chain": ov.get("fix_chain") or "",
+                     "tools": tools.capabilities(full, cfg),
                      "candidates": per.get(f, 0)}
     week, rejected = time.time() - 7 * 86400, 0
     for v in everything.values():

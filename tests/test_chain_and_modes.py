@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402
 import writes  # noqa: E402
-from loop import chain, external, review, settings, state  # noqa: E402
+from loop import chain, external, review, settings, state, tools  # noqa: E402
 
 
 class ChainAndModesTests(unittest.TestCase):
@@ -146,6 +146,28 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertEqual(ans["verdict"], "changes_requested")
         self.assertEqual(ans["findings"], ["a.py:10"])
         self.assertEqual(external.mode(), "private")
+
+    def test_tools_graphify_ui_and_browser_profile(self):
+        repo_dir = self.home / "repo"
+        (repo_dir / "graphify-out").mkdir(parents=True)
+        (repo_dir / "graphify-out" / "graph.json").write_text("{}")
+        self.assertTrue(tools.has_graphify(repo_dir))
+        self.assertTrue(tools.touches_ui(["src/index.html"]))
+        self.assertFalse(tools.touches_ui(["src/main.py"]))
+
+        self.choices.write_text(json.dumps({
+            "ui": {
+                "agents": {"acme-org/app": "main:staging-prof"},
+                "loop": {"repos": {"acme-org/app": {"ui_check_cmd": "true", "staging_url": "https://test.example.com"}}}
+            }
+        }))
+        self.assertEqual(tools.browser_profile("acme-org/app"), "staging-prof")
+        res = tools.ui_verify("acme-org/app", str(repo_dir), {}, ["app.css"])
+        self.assertTrue(res["ran"] and res["ok"])
+        caps = tools.capabilities("acme-org/app", {"dir": str(repo_dir)})
+        self.assertTrue(caps["graphify"])
+        self.assertTrue(caps["ui_check"])
+        self.assertEqual(caps["browser_profile"], "staging-prof")
 
 
 if __name__ == "__main__":
