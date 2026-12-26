@@ -23,7 +23,7 @@ import close  # noqa: E402
 import config  # noqa: E402
 import retry  # noqa: E402
 import writes  # noqa: E402
-from loop import fix, review, settings, state  # noqa: E402
+from loop import external, fix, review, settings, state  # noqa: E402
 
 PAUSE_AFTER_FAILURE = 6 * 3600
 CUTS_MAX = 6           # cuts per ticket and per day that count for nothing; beyond, a transient error
@@ -353,6 +353,10 @@ def continuous(repos, o):
                 review.review_all(repos, report.say, o.dry, stop=lambda: paused() or ("time is up" if not left() else ""))
             except Exception as ex:      # noqa: BLE001  the review never stops the loop
                 print(f"review pass failed: {ex!r}", flush=True)
+            try:
+                external.review_all(repos, dry=o.dry, say=report.say)
+            except Exception as ex:      # noqa: BLE001
+                print(f"external PR review pass failed: {ex!r}", flush=True)
             last_review = time.time()
         if time.time() - last_close >= 600:
             try:
@@ -382,6 +386,18 @@ def continuous(repos, o):
                 continue
         else:
             told_ceiling = False
+        def under_repo_cap(e):
+            if rework(e):
+                return True
+            cap = settings.repo_max_open(e["repo"], repos.get(e["repo"]))
+            if not cap:
+                return True
+            try:
+                return len(review.open_prs(e["repo"])) < cap
+            except (RuntimeError, ValueError):
+                return False
+
+        chosen = [e for e in chosen if under_repo_cap(e)]
         chosen.sort(key=lambda e: (not (everything.get(f"{e['repo']}#{e['n']}") or {}).get("unavailable"), not rework(e)))
         if not chosen:
             print(f"{datetime.now():%H:%M} no candidate: next check in {round(next_entry() / 60)} min", flush=True)

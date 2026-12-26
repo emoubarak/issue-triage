@@ -99,12 +99,13 @@ def verdict(answer):
     return list(answer.get("blocking") or []), list(answer.get("remarks") or [])
 
 
-def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None):
+def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None, base_branch=""):
     """URL of the ticket's pull request. `replace`: the open one receives the new diff (forced push on its branch),
     never a second pull request; without it an open one is kept as it is."""
     branch = branch or f"agent/{n}-{slug(title)}"
     git(d, "fetch", "-q", "origin")
-    base = git(d, "rev-parse", "origin/HEAD").strip()
+    base_ref = f"origin/{base_branch}" if base_branch else "origin/HEAD"
+    base = git(d, "rev-parse", base_ref).strip()
     tmp = tempfile.mkdtemp(prefix=f"pr-{n}-", dir=settings.workdir())
     try:
         retry.sh(["git", "clone", "-q", "--shared", "--no-checkout", d, tmp], check=True)
@@ -136,7 +137,7 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
         label = settings.loop()["label"]
         writes.label_create(repo, label, "5319e7", "Pull request written by an agent, to be reviewed")
         try:
-            return writes.pr_create(repo, branch, f"{title} (#{n})", label, body)
+            return writes.pr_create(repo, branch, f"{title} (#{n})", label, body, base=base_branch or None)
         except RuntimeError:
             if url := existing():          # created, the answer got lost
                 return url
@@ -150,6 +151,8 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
     repo, n = e["repo"], e["n"]
     cfg = repos[repo]
     d = settings.clone_of(repo, cfg)
+    target_branch = settings.base_branch(repo, cfg)
+    base_ref = f"origin/{target_branch}" if target_branch else "origin/HEAD"
     test, scope = checks.test_command(cfg, e.get("files") or [])
     old = bool(prev) and prev.get("status") == "rejected"      # an older version of the rules: from scratch
     kept = {} if old else {k: prev[k] for k in (*CARRIED, *EVIDENCE) if prev and k in prev}
@@ -161,8 +164,11 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
                                 check=True))
         if t["state"] != "OPEN":
             return {"status": "already_closed", "version": state.VERSION}
+        if not cfg.get("private", True) and not settings.public_issue_trusted(repo, n):
+            return {**res, "status": "rejected",
+                    "reasons": ["public repository issue not authored or labelled ready/agent-ok by owner"]}
         git(d, "fetch", "-q", "origin")
-        if found := checks.generated(d, "origin/HEAD", e.get("files") or []):
+        if found := checks.generated(d, base_ref, e.get("files") or []):
             return {**res, "status": "rejected", "reasons": [checks.generated_reason(found)]}
         step = "agent"
         note = ("\n  The command runs each test file on its own (`python3 -I file`): yours must exit with an error "
@@ -175,7 +181,12 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
             leaves the second chance unused."""
             nonlocal ident, model
             try:
-                ident, model = agent.run(d, test, text, start, gate)
+                ident, model = agent.run(
+                    d, test, text, start, gate,
+                    repo=repo, difficulty=e.get("difficulty", 1),
+                    skip_local=bool(second is not None or res.get("abandon")),
+                    base_ref=base_ref, dry=dry,
+                )
             except agent.Unavailable:
                 raise
             for k in ("reused", "review", "proof", "retested", "review_model", "rerun_agent", "red_base"):
@@ -310,7 +321,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
                 "".join(f"  - to check: {r}\n" for r in remarks))
         try:
             url = open_pr(repo, d, n, t["title"], diff, body, dry, replace=bool(res.get("changes")),
-                          branch=res.get("branch") if res.get("changes") else None)
+                          branch=res.get("branch") if res.get("changes") else None, base_branch=target_branch)
         except RuntimeError as ex:
             if re.match(r"git -C \S+ apply\b", str(ex)):   # the base moved under the diff: redone next time
                 for k in ("agent", "review", "proof"):

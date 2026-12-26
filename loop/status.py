@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
-from loop import settings, state  # noqa: E402
+from loop import chain, external, settings, state  # noqa: E402
 
 
 def last_run():
@@ -47,10 +47,17 @@ def collect(asked=()):
         _, repos_off, orgs_off = ({x.lower() for x in settings.loop()[name]} for name in lists)
         default_off = ("hidden" if settings.hidden(full) else "never" if f in settings.never() else
                        "excluded" if f in repos_off else "excluded organisation" if f.split("/")[0] in orgs_off else None)
+        ov = settings.repo_override(full)
         out[full] = {"on": why is None, "reason": why, "default_off": default_off, "locked": why == "never",
                      "choice": "on" if f in on_switch else "off" if f in off_switch else None, "known": k is not None,
                      "source": "manual" if f in hand else "discovered" if k else None, "added": cfg.get("added"),
                      "test": bool(cfg.get("test")), "manual_merge": bool(cfg.get("manual_merge")),
+                     "private": cfg.get("private", True),
+                     "mode": settings.repo_mode(full, cfg),
+                     "base_branch": settings.base_branch(full, cfg),
+                     "ready_only": settings.ready_only(full, cfg),
+                     "max_open": settings.repo_max_open(full, cfg),
+                     "fix_chain": ov.get("fix_chain") or "",
                      "candidates": per.get(f, 0)}
     week, rejected = time.time() - 7 * 86400, 0
     for v in everything.values():
@@ -59,9 +66,19 @@ def collect(asked=()):
         except ValueError:
             continue
         rejected += when >= week and v.get("status") == "rejected"
+    lu = settings._choices().get("loop") or {}
+    cfg_loop = settings.loop()
+    ext_prs = sorted(external.records().values(), key=lambda x: x.get("reviewed_at") or "", reverse=True)[:20]
     return {"repos": out, "loop": {"last_run": last_run(), "candidates": len(ready),
                                    "candidate_list": [f"{e['repo']}#{e['n']}" for e in ready][:20],
-                                   "week": {"rejected": rejected}, "repos": sum(r["on"] for r in out.values())}}
+                                   "week": {"rejected": rejected}, "repos": sum(r["on"] for r in out.values()),
+                                   "fix_chain": lu.get("fix_chain") or cfg_loop.get("fix_chain") or "",
+                                   "review_first_chain": lu.get("review_first_chain") or cfg_loop.get("review_first_chain") or "",
+                                   "review_second_chain": lu.get("review_second_chain") or cfg_loop.get("review_second_chain") or "",
+                                   "frontier_daily_limit": chain.frontier_daily_limit(),
+                                   "frontier_used_today": chain.frontier_used_today(),
+                                   "external_pr_review": external.mode(),
+                                   "external_prs": ext_prs}}
 
 
 def main():

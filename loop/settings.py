@@ -57,15 +57,104 @@ def hidden(repo):
     return r in repos or r.split("/")[0] in owners
 
 
+def _repo_overrides():
+    repos = (_choices().get("loop") or {}).get("repos") or {}
+    return {k.lower(): v for k, v in repos.items() if isinstance(v, dict)}
+
+
+def repo_override(repo):
+    return _repo_overrides().get(repo.lower(), {})
+
+
+def repo_mode(repo, cfg=None):
+    """'auto-merge' | 'pr-only' | 'off'. Explicit UI mode wins, else manual_merge -> pr-only, else auto-merge."""
+    ov = repo_override(repo)
+    if ov.get("mode") in ("auto-merge", "pr-only", "off"):
+        return ov["mode"]
+    if excluded(repo) is not None or hidden(repo):
+        return "off"
+    if (cfg or {}).get("manual_merge"):
+        return "pr-only"
+    return "auto-merge"
+
+
+def base_branch(repo, cfg=None):
+    """Target base branch for a repository (empty string means origin/HEAD)."""
+    return (repo_override(repo).get("base_branch") or (cfg or {}).get("base_branch") or "").strip()
+
+
+def ready_only(repo, cfg=None):
+    """True when only issues labelled 'ready' may enter the loop (default True in pr-only mode)."""
+    ov = repo_override(repo)
+    if "ready_only" in ov and ov["ready_only"] is not None:
+        return bool(ov["ready_only"])
+    if (cfg or {}).get("ready_only") is not None:
+        return bool(cfg["ready_only"])
+    return repo_mode(repo, cfg) == "pr-only"
+
+
+def repo_max_open(repo, cfg=None):
+    """Optional per-repo open PR cap (0 = use global ceiling only)."""
+    ov = repo_override(repo)
+    val = ov.get("max_open") if ov.get("max_open") not in (None, "") else (cfg or {}).get("max_open")
+    try:
+        return max(0, int(val or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def is_public_opted_in(repo):
+    """True only when a public repository was explicitly enabled by the owner in choices_file and public opt-in is on."""
+    if not (loop().get("allow_public_opted_in") or writes.allowed("public")):
+        return False
+    r = repo.lower()
+    if r in never() or hidden(repo):
+        return False
+    on, off = _pair("loop", "on", "off")
+    if r in off:
+        return False
+    ov = repo_override(repo)
+    if ov.get("mode") == "off":
+        return False
+    return r in on or ov.get("mode") in ("auto-merge", "pr-only")
+
+
+def public_issue_trusted(repo, number):
+    """On a public repository, only issues authored by the repo owner or labelled ready/agent-ok by the repo owner
+    are trusted (prevents untrusted prompt injection)."""
+    owner = repo.split("/")[0].lower()
+    try:
+        info = json.loads(retry.sh(["gh", "issue", "view", str(number), "--repo", repo,
+                                    "--json", "author,labels"], check=True) or "{}")
+    except (RuntimeError, ValueError):
+        return False
+    author = ((info.get("author") or {}).get("login") or "").lower()
+    if author == owner:
+        return True
+    try:
+        events = json.loads(retry.sh(["gh", "api", f"repos/{repo}/issues/{number}/events", "--paginate"], check=True)
+                            or "[]")
+    except (RuntimeError, ValueError):
+        return False
+    trusted_labels = {"ready", "agent-ok"}
+    return any(
+        ev.get("event") == "labeled"
+        and ((ev.get("actor") or {}).get("login") or "").lower() == owner
+        and ((ev.get("label") or {}).get("name") or "").lower() in trusted_labels
+        for ev in events if isinstance(ev, dict)
+    )
+
+
 def excluded(repo):
     """Why the loop leaves a repository alone, or None. "never" beats every switch."""
     r = repo.lower()
     on, off = _pair("loop", "on", "off")
+    ov = repo_override(repo)
     if r in never():
         return "never"
-    if r in off:
+    if r in off or ov.get("mode") == "off":
         return "switched off"
-    if r in on:
+    if r in on or ov.get("mode") in ("auto-merge", "pr-only"):
         return None
     if r in {x.lower() for x in loop()["exclude_repos"]}:
         return "excluded"
@@ -90,15 +179,33 @@ def read_json(path, default):
         return default
 
 
-def repositories():
-    """{"owner/name": {dir, test, tests, manual_merge}}, hand-written entries first, private repositories only."""
+def repositories(include_public=False):
+    """{"owner/name": {dir, test, tests, manual_merge, private}}, hand-written entries first. Private repositories
+    plus public repositories explicitly opted in by the owner (or all discovered public repos when include_public=True)."""
     hand, auto = files()
     out = read_json(hand, {})
     known = {k.lower() for k in out}
     out.update({k: v for k, v in read_json(auto, {}).items() if k.lower() not in known})
+    # Also include any repository explicitly opted in via choices_file (e.g. public tools or work repos)
+    on, _ = _pair("loop", "on", "off")
+    opted = set(on) | {k for k, v in _repo_overrides().items() if v.get("mode") in ("auto-merge", "pr-only")}
+    for full in sorted(opted):
+        if full not in known:
+            # preserve case from choices if possible
+            orig = next((x for x in ((_choices().get("loop") or {}).get("on") or []) if x.lower() == full), None)
+            if not orig:
+                orig = next((k for k in ((_choices().get("loop") or {}).get("repos") or {}) if k.lower() == full), full)
+            d = config.clone_path(orig)
+            if os.path.isdir(os.path.join(d, ".git")):
+                out[orig] = {"dir": d, "test": guess_test(d)}
+                known.add(full)
     with ThreadPoolExecutor(8) as pool:          # one GitHub question per repository
         private = list(pool.map(writes.is_private, out))
-    return {k: v for (k, v), yes in zip(out.items(), private) if yes}
+    kept = {}
+    for (k, v), is_priv in zip(out.items(), private):
+        if is_priv or include_public or is_public_opted_in(k):
+            kept[k] = {**v, "private": is_priv}
+    return kept
 
 
 def clone_of(repo, cfg):

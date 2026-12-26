@@ -23,7 +23,7 @@ import config  # noqa: E402
 import engine  # noqa: E402
 import retry  # noqa: E402
 import writes  # noqa: E402
-from loop import checks, sandbox, settings, state  # noqa: E402
+from loop import chain, checks, sandbox, settings, state  # noqa: E402
 
 MARK = "<!-- issue-triage review -->"
 TRIES_MAX = 2        # failed reviews of the same head before escalating (usage limits do not count)
@@ -209,6 +209,8 @@ def safeguards(repo, cfg, view, diff, measured, record):
     g = {"hold": [], "hard": [], "soft": [], "wait": []}
     if repo.lower() in settings.never():
         g["hold"].append(f"{repo}: never merged by the loop")
+    if settings.repo_mode(repo, cfg) == "pr-only":
+        g["hold"].append(f"{repo}: pr-only mode (manual merge / MEP)")
     if labelled(view, loop["go_label"]):
         g["hold"].append(f"label {loop['go_label']} is set")
     if cfg.get("manual_merge"):
@@ -474,7 +476,12 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
         return {"verdict": None, "action": f"pull request {view.get('state')}"}
     if repo.lower() in settings.never():
         return {"verdict": None, "action": "never reviewed here"}
-    reviewers = settings.loop()["review"]
+    reviewers = dict(settings.loop()["review"])
+    c_first, c_second = chain.review_chains(repo)
+    if spec := chain.chain_to_reviewer(c_first):
+        reviewers["first"] = spec
+    if spec := chain.chain_to_reviewer(c_second):
+        reviewers["second"] = spec
     if not engine.configured(reviewers["first"]):
         return {"verdict": None, "action": "no reviewer configured: left to a human"}
     head = view["headRefOid"]
@@ -496,7 +503,9 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     branch = view["headRefName"]
     retry.sh(["git", "-C", d, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], check=True)
     retry.sh(["git", "-C", d, "fetch", "-q", "origin"], check=True)
-    base = retry.sh(["git", "-C", d, "merge-base", "origin/HEAD", head], check=True).strip()
+    base_b = settings.base_branch(repo, cfg)
+    base_ref = f"origin/{base_b}" if base_b else "origin/HEAD"
+    base = retry.sh(["git", "-C", d, "merge-base", base_ref, head], check=True).strip()
     diff = retry.sh(["git", "-C", d, "diff", "--binary", base, head], check=True)
     test, _ = checks.test_command(cfg, [c for c, _ in checks.blocks(diff)])
     measured = record.get("measured") or measure(repo, d, head, base, diff, test)

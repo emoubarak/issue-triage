@@ -1,0 +1,152 @@
+"""Tests for model chains, fallback routing, per-repo modes (auto-merge / pr-only), base_branch, public opt-in,
+wrong_repo filtering, and external PR pre-review."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import config  # noqa: E402
+import writes  # noqa: E402
+from loop import chain, external, review, settings, state  # noqa: E402
+
+
+class ChainAndModesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.choices = self.home / "data.json"
+        self.cfg_path = self.home / "config.toml"
+        self.cfg_path.write_text(
+            f'[loop]\nchoices_file = "{self.choices}"\n'
+            'fix_chain = "local:local-model, opencode-go/muse-ember-1.1#high, openrouter/deepseek-flash-latest"\n'
+            'review_first_chain = "opencode-go/deepseek-v4.1-flash, openrouter/deepseek-flash-latest"\n'
+            'review_second_chain = "opencode-go/glm-5.4, agy:gemini-4-carbon-medium"\n'
+            'frontier_daily_limit = 2\n'
+            'allow_public_opted_in = true\n'
+        )
+        self.env = mock.patch.dict(os.environ, {
+            "ISSUE_TRIAGE_CONFIG": str(self.cfg_path),
+            "ISSUE_TRIAGE_HOME": str(self.home),
+            "ISSUE_TRIAGE_ALLOW_PUBLIC": "1",
+        })
+        self.env.start()
+        config.load.cache_clear()
+
+    def tearDown(self):
+        self.env.stop()
+        config.load.cache_clear()
+        self.tmp.cleanup()
+
+    def test_parse_chain_entries(self):
+        entries = chain.parse("local:local-model, opencode-go/muse-ember-1.1#high, agy:gemini-4-carbon:medium")
+        self.assertEqual([e["kind"] for e in entries], ["local", "opencode", "agy"])
+        self.assertEqual(entries[0]["model"], "local-model")
+        self.assertEqual(entries[1]["model"], "opencode-go/muse-ember-1.1#high")
+        self.assertEqual(entries[2]["model"], "gemini-4-carbon")
+        self.assertEqual(entries[2]["thinking"], "medium")
+
+    def test_select_fix_entries_routes_by_difficulty_and_daily_cap(self):
+        easy = chain.select_fix_entries("alice/tool", difficulty=2)
+        self.assertEqual(easy[0]["kind"], "local")
+        self.assertEqual(len(easy), 3)
+
+        hard = chain.select_fix_entries("alice/tool", difficulty=4)
+        self.assertEqual([e["kind"] for e in hard], ["opencode", "opencode"])
+
+        # Exhaust daily frontier budget (limit = 2)
+        chain.record_frontier()
+        chain.record_frontier()
+        self.assertFalse(chain.frontier_allowed())
+        after_cap_easy = chain.select_fix_entries("alice/tool", difficulty=1)
+        self.assertEqual([e["kind"] for e in after_cap_easy], ["local"])
+        after_cap_hard = chain.select_fix_entries("alice/tool", difficulty=4)
+        self.assertEqual(after_cap_hard, [])
+
+    def test_chain_to_reviewer_nests_fallbacks(self):
+        first, second = chain.review_chains("alice/tool")
+        spec1 = chain.chain_to_reviewer(first)
+        self.assertEqual(spec1["name"], "opencode-go/deepseek-v4.1-flash")
+        self.assertEqual(spec1["fallback"]["name"], "openrouter/deepseek-flash-latest")
+
+        spec2 = chain.chain_to_reviewer(second)
+        self.assertEqual(spec2["name"], "opencode-go/glm-5.4")
+        self.assertEqual(spec2["fallback"]["name"], "agy:gemini-4-carbon-medium")
+
+    def test_pr_only_mode_and_base_branch_from_choices(self):
+        self.choices.write_text(json.dumps({
+            "ui": {
+                "loop": {
+                    "on": ["alice/tool"],
+                    "off": [],
+                    "repos": {
+                        "acme-org/app": {
+                            "mode": "pr-only",
+                            "base_branch": "develop",
+                            "ready_only": True,
+                            "max_open": 2,
+                        }
+                    },
+                }
+            }
+        }))
+        self.assertEqual(settings.repo_mode("acme-org/app"), "pr-only")
+        self.assertEqual(settings.base_branch("acme-org/app"), "develop")
+        self.assertTrue(settings.ready_only("acme-org/app"))
+        self.assertEqual(settings.repo_max_open("acme-org/app"), 2)
+        self.assertTrue(settings.is_public_opted_in("alice/tool"))
+        self.assertFalse(settings.is_public_opted_in("alice/unlisted"))
+
+        # Safeguards must hold pr-only repos from auto-merge
+        view = {"labels": [], "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+                "statusCheckRollup": [], "commits": [{"messageBody": "Written by issue-triage"}],
+                "comments": [], "reviews": []}
+        g = review.safeguards("acme-org/app", {}, view, "", {"green": True, "proof": {"ok": True, "measured": True}}, {})
+        self.assertTrue(any("pr-only" in x for x in g["hold"]))
+
+    def test_candidates_wrong_repo_and_frontier_difficulty_4(self):
+        self.choices.write_text(json.dumps({
+            "ui": {
+                "loop": {
+                    "repos": {
+                        "acme-org/app": {"mode": "pr-only", "base_branch": "develop", "ready_only": True}
+                    }
+                }
+            }
+        }))
+        runs = config.runs_dir()
+        runs.mkdir(parents=True, exist_ok=True)
+        lines = [
+            {"repo": "acme-org/tools", "n": 101, "title": "wrong", "agent_ready": False, "wrong_repo": True, "difficulty": 2},
+            {"repo": "alice/tool", "n": 5, "title": "hard", "agent_ready": False, "difficulty": 4, "blockers": [], "verdict": "not_started"},
+            {"repo": "acme-org/app", "n": 10, "title": "no ready", "agent_ready": True, "difficulty": 2, "labels": []},
+            {"repo": "acme-org/app", "n": 11, "title": "has ready", "agent_ready": True, "difficulty": 2, "labels": ["ready"]},
+        ]
+        (runs / "effort-2026-12-26.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+        repos = {
+            "acme-org/tools": {"dir": "/tmp/a", "test": "ok"},
+            "alice/tool": {"dir": "/tmp/b", "test": "ok"},
+            "acme-org/app": {"dir": "/tmp/c", "test": "ok"},
+        }
+        counts = {}
+        cands = state.candidates({}, repos, counts=counts)
+        keys = [f"{c['repo']}#{c['n']}" for c in cands]
+        self.assertEqual(keys, ["acme-org/app#11", "alice/tool#5"])
+        self.assertEqual(counts.get("wrong repository"), 1)
+        self.assertEqual(counts.get("waiting for label ready (pr-only mode)"), 1)
+
+    def test_external_pr_parse_answer(self):
+        raw = 'Some preamble {"verdict": "changes_requested", "summary": "Missing test", "findings": ["a.py:10"], "draft_reply": "Thanks!"}'
+        ans = external.parse_answer(raw)
+        self.assertEqual(ans["verdict"], "changes_requested")
+        self.assertEqual(ans["findings"], ["a.py:10"])
+        self.assertEqual(external.mode(), "private")
+
+
+if __name__ == "__main__":
+    unittest.main()

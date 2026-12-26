@@ -7,7 +7,7 @@ import time
 
 import config
 import writes
-from loop import settings
+from loop import chain, settings
 
 VERSION = 1                 # raise it to give every rejected ticket one more try (new model, new rules)
 DONE = {"pr", "merged_doc", "merged", "already_closed", "pr_closed", "needs_go", "closed_triage"}
@@ -117,13 +117,27 @@ def candidates(state, repos, counts=None, names=None):
     counts = counts if counts is not None else {}
     out = []
     for (repo, n), e in estimates().items():
-        if not e.get("agent_ready"):
+        if e.get("wrong_repo"):
+            counts["wrong repository"] = counts.get("wrong repository", 0) + 1
+            continue
+        frontier_eligible = (
+            not e.get("agent_ready")
+            and int(e.get("difficulty") or 9) <= 4
+            and not (e.get("blockers") or [])
+            and e.get("verdict") in ("not_started", "partial", None)
+            and chain.has_frontier(chain.fix_chain(repo))
+        )
+        if not e.get("agent_ready") and not frontier_eligible:
             continue
         prev = state.get(f"{repo}#{n}")
         why = ("hidden" if settings.hidden(repo) else
                "outside the loop" if settings.excluded(repo) else
                "repository not listed or not private" if repo not in repos else
                None if to_try(prev) else f"already judged ({prev.get('status')})")
+        if not why and settings.ready_only(repo, repos.get(repo)):
+            labels = {str(x).lower() for x in (e.get("labels") or [])}
+            if "ready" not in labels:
+                why = "waiting for label ready (pr-only mode)"
         if not why and too_much_doc(e) and not to_rework(prev):
             why = "documentation or labels estimated too long"
         if why:

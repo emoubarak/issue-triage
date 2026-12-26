@@ -25,6 +25,8 @@ DEFAULTS = {
         "sensitive": r"(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)(CLAUDE|AGENTS)\.md$|(^|/)systemd/|\.(timer|service)$|cron",
         "real_send": r"envoi|factur|publi(er|cation|sh)|poster|telegram|smtp|mail|payment|paiement|stripe|billing|invoice|send",
         "pause_command": [], "busy_lock": "", "summary_file": "", "workdir": "",
+        "fix_chain": "", "review_first_chain": "", "review_second_chain": "",
+        "frontier_daily_limit": 5, "allow_public_opted_in": False, "external_pr_review": "private",
         # fix: {type = "command", command = [...]} run in an isolated copy, or {type = "runner", command = [...]}
         "fix": {"type": "", "command": [], "time_limit": 1500, "sandbox": "auto", "writable": []},
         "review": {"first": {}, "second": {}, "sandbox": "auto", "writable": [], "timeout": 1200},
@@ -115,7 +117,13 @@ def clone_path(repo):
     clones = load()["clones"]
     given = json.loads(os.environ.get("ISSUE_TRIAGE_CLONES") or "{}")   # set by the loop for its own list
     path = given.get(repo) or clones["paths"].get(repo) or os.path.join(clones["root"], *repo.split("/"))
-    return os.path.expanduser(path)
+    expanded = os.path.expanduser(path)
+    if not os.path.exists(expanded) and "/" in repo:
+        owner, name = repo.split("/", 1)
+        lower = os.path.expanduser(os.path.join(clones["root"], owner.lower(), name))
+        if os.path.exists(lower):
+            return lower
+    return expanded
 
 
 def headers(section):

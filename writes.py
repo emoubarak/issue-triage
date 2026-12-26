@@ -11,7 +11,7 @@ import re
 
 import retry
 
-FLAGS = {kind: f"ISSUE_TRIAGE_ALLOW_{kind.upper()}" for kind in ("push", "pr", "comment", "label", "close", "merge")}
+FLAGS = {kind: f"ISSUE_TRIAGE_ALLOW_{kind.upper()}" for kind in ("push", "pr", "comment", "label", "close", "merge", "public")}
 
 
 def allowed(kind):
@@ -32,9 +32,23 @@ def _gate(kind):
         raise PermissionError(f"GitHub write refused: set {FLAGS[kind]}=1 to allow it")
 
 
+def _repo_writable(repo):
+    if is_private(repo):
+        return
+    if allowed("public"):
+        from loop import settings
+        if settings.is_public_opted_in(repo):
+            return
+    raise PermissionError(f"{repo}: not a private repository (or not explicitly opted-in public): the loop never writes to it")
+
+
 def _private(repo):
-    if not is_private(repo):
-        raise PermissionError(f"{repo}: not a private repository (or unreadable): the loop never writes to it")
+    _repo_writable(repo)
+
+
+def comment_pr_public(url, body):
+    """Post an explicit external pre-review comment on a public PR (only when ISSUE_TRIAGE_ALLOW_COMMENT=1)."""
+    _write("comment", ["gh", "pr", "comment", url, "--body", body])
 
 
 def _write(kind, args, cwd=None):
@@ -75,11 +89,12 @@ def push(repo, clone, url, branch):
     retry.sh(["git", "-C", clone, "push", "-q", url, f"+HEAD:refs/heads/{branch}"], check=True)
 
 
-def pr_create(repo, branch, title, label, body):
+def pr_create(repo, branch, title, label, body, base=None):
     _gate("pr")
     _private(repo)
-    return _write("pr", ["gh", "pr", "create", "--repo", repo, "--head", branch, "--title", title, "--label", label,
-                         "--body", body]).strip()
+    base_args = ["--base", base] if base else []
+    return _write("pr", ["gh", "pr", "create", "--repo", repo, "--head", branch, *base_args, "--title", title,
+                         "--label", label, "--body", body]).strip()
 
 
 def pr_body(repo, url, body):
