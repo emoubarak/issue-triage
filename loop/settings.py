@@ -67,14 +67,14 @@ def repo_override(repo):
 
 
 def repo_mode(repo, cfg=None):
-    """'auto-merge' | 'pr-only' | 'off'. Explicit UI mode wins, else manual_merge -> pr-only, else auto-merge."""
+    """'auto-merge' | 'pr-only' | 'off'. Explicit UI/config mode wins, else auto-merge."""
     ov = repo_override(repo)
     if ov.get("mode") in ("auto-merge", "pr-only", "off"):
         return ov["mode"]
     if excluded(repo) is not None or hidden(repo):
         return "off"
-    if (cfg or {}).get("manual_merge"):
-        return "pr-only"
+    if (cfg or {}).get("mode") in ("auto-merge", "pr-only", "off"):
+        return cfg["mode"]
     return "auto-merge"
 
 

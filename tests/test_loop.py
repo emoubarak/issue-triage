@@ -111,6 +111,7 @@ class Repositories(World):
     def test_only_private_repositories(self):
         self.assertEqual(list(settings.repositories()), ["acme/shop"])
         for visibility in ("PUBLIC", None, ""):
+            (config.state_dir() / "visibility-cache.json").unlink(missing_ok=True)
             self.world(visibility=visibility)
             self.assertEqual(settings.repositories(), {}, visibility)
 

@@ -147,7 +147,7 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
 
 
 def _set_issue_tag(repo, n, dry, add=(), remove=()):
-    if dry:
+    if dry or not settings.loop().get("status_labels", False):
         return
     try:
         writes.issue_labels(repo, n, add=add, remove=remove)
@@ -301,7 +301,10 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                             f"# Files beyond the estimate\n{', '.join(extra) or 'none'}\n\n# Measured proof\n{proven['detail']}"
                             f"\n\n# Diff\n{checks.ordered(diff)[:40000]}", 1500)
                     except Exception:
-                        answer = {"blocking": [], "remarks": [], "summary": "local pre-review unavailable; judged by PR review_chain"}
+                        if settings.loop().get("review_first_chain"):
+                            answer = {"blocking": [], "remarks": [], "summary": "local pre-review unavailable; judged by PR review_chain"}
+                        else:
+                            raise
             res["review"] = answer
             blocking, remarks = verdict(answer)
             if blocking:

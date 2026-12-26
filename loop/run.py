@@ -413,7 +413,8 @@ def continuous(repos, o):
                 print(f"not ready: {local_busy}", flush=True)
                 sleep(60)
                 continue
-        r, prev = handle(repos, chosen[0], o, report, True, skip_local=skip_local)
+        r, prev = (handle(repos, chosen[0], o, report, True, skip_local=True)
+                   if skip_local else handle(repos, chosen[0], o, report, True))
         if r["status"] == "pr" or follow_up(r, prev, report, o.dry):
             last_review = None
         kind = "cut" if r.get("unavailable") else r["status"]

@@ -56,7 +56,7 @@ def run(d, test, prompt, start=None, gate=None, repo=None, difficulty=1, skip_lo
         try:
             if entry["kind"] == "local":
                 if fix["type"] not in ("command", "runner") or not fix["command"]:
-                    raise Unavailable('no local fix agent configured: set [loop.fix] type = "command" or "runner"')
+                    raise Unavailable('no fix agent configured: set [loop.fix] type = "command" or "runner"')
                 if fix["type"] == "runner":
                     _runner(fix, d, test, prompt, start, out, gate, base_ref=base_ref)
                 else:
