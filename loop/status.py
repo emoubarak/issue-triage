@@ -60,6 +60,7 @@ def collect(asked=()):
                      "fix_chain": ov.get("fix_chain") or "",
                      "tools": tools.capabilities(full, cfg),
                      "candidates": per.get(f, 0)}
+    active = {k.lower() for k, v in out.items() if v.get("on")}
     week, rejected, blocked = time.time() - 7 * 86400, 0, []
     for k, v in everything.items():
         if not isinstance(v, dict):
@@ -67,12 +68,13 @@ def collect(asked=()):
         st = v.get("status")
         if st in ("rejected", "abandoned", "error") and "#" in k:
             repo_k, _, num_k = k.rpartition("#")
-            reason = (v.get("reasons") or [v.get("detail") or v.get("abandon") or ""])[0]
-            blocked.append({
-                "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
-                "status": st, "reason": str(reason).replace("\n", " ")[:180],
-                "when": v.get("when") or "", "url": f"https://github.com/{repo_k}/issues/{num_k}",
-            })
+            if repo_k.lower() in active:
+                reason = (v.get("reasons") or [v.get("detail") or v.get("abandon") or ""])[0]
+                blocked.append({
+                    "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
+                    "status": st, "reason": str(reason).replace("\n", " ")[:180],
+                    "when": v.get("when") or "", "url": f"https://github.com/{repo_k}/issues/{num_k}",
+                })
         try:
             when = datetime.fromisoformat(v.get("when") or "").timestamp()
         except ValueError:
@@ -82,9 +84,24 @@ def collect(asked=()):
     lu = settings._choices().get("loop") or {}
     cfg_loop = settings.loop()
     ext_prs = sorted(external.records().values(), key=lambda x: x.get("reviewed_at") or "", reverse=True)[:20]
+    raw_reviews = settings.read_json(config.runs_dir() / "reviews.json", {})
+    pr_reviews = {}
+    for url, rec in list(raw_reviews.items())[-40:]:
+        if not isinstance(rec, dict):
+            continue
+        ans = (rec.get("second") or {}).get("answer") or rec.get("answer") or {}
+        pr_reviews[url] = {
+            "verdict": rec.get("final") or ans.get("verdict") or "",
+            "reviewer": rec.get("reviewed_by") or rec.get("reviewer") or "",
+            "summary": str(ans.get("summary") or "")[:300],
+            "action": str(rec.get("action") or "")[:200],
+            "measured_green": bool((rec.get("measured") or {}).get("green")),
+            "at": rec.get("at") or "",
+        }
     return {"repos": out, "loop": {"last_run": last_run(), "candidates": len(ready),
                                    "candidate_list": [f"{e['repo']}#{e['n']}" for e in ready][:20],
                                    "blocked": blocked[:20],
+                                   "pr_reviews": pr_reviews,
                                    "week": {"rejected": rejected}, "repos": sum(r["on"] for r in out.values()),
                                    "fix_chain": lu.get("fix_chain") or cfg_loop.get("fix_chain") or "",
                                    "review_first_chain": lu.get("review_first_chain") or cfg_loop.get("review_first_chain") or "",
