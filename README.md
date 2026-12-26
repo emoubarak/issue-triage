@@ -11,11 +11,11 @@
 ![Engine](https://img.shields.io/badge/engine-any%20LLM%20or%20CLI%20agent-7c5cff)
 
 <p>
-  <a href="#quick-start">Quick Start</a> ·
+  <a href="#install">Install</a> ·
   <a href="#how-it-works">How It Works</a> ·
   <a href="#key-features">Features</a> ·
   <a href="#guardrails">Guardrails</a> ·
-  <a href="#commands">Commands</a>
+  <a href="#use">Use</a>
 </p>
 
 </div>
@@ -39,7 +39,7 @@ flowchart LR
     D --> E["Review Chain\n(auto-merge or pr-only)"]
 ```
 
-## Quick Start
+## Install
 
 Run the offline demo first (synthetic repo, fake `gh`, canned model server):
 
@@ -98,7 +98,7 @@ Every GitHub write is **disabled by default** and controlled by explicit environ
 - **Two-stage review**: a first reviewer checks code and symbols without seeing comments; doubts or tripped safeguards escalate to a second reviewer or a human `go` label.
 - **Public repo trust check**: on opted-in public repos, only issues authored by the repo owner or explicitly labelled `ready` / `agent-ok` by the owner are processed.
 
-## Commands
+## Use
 
 ```sh
 ./run.sh                                          # triage + queue + effort estimate across configured repos
@@ -108,6 +108,25 @@ issue-triage review-external                      # read-only review of open ext
 python3 triage.py --repo owner/name 12 15         # triage specific issues
 python3 similar.py "Export fails on empty cart"   # semantic duplicate search (optional [embeddings])
 ```
+
+## Configuration
+
+`~/.config/issue-triage/config.toml` (written by `issue-triage install`, never overwritten). Secrets go in `secrets.env` (chmod 600) or environment variables. See [docs/instance.md](docs/instance.md) for `[engine]`, `[loop]`, fallback chains, and per-repo modes.
+
+## Scope
+
+- Owns read-only issue triage, sandboxed fix attempts, measured test proofs, PR review chains, and external PR pre-reviews.
+- Does not modify GitHub unless explicit write switches (`ISSUE_TRIAGE_ALLOW_*`) are enabled.
+
+## Data sources
+
+- Issues, PRs, labels, and CI checks: official GitHub API via `gh`.
+- Code and git history: local clones of configured repositories.
+- Model calls: your configured CLI agent or OpenAI-compatible API endpoint.
+
+## Works with
+
+- Optional integrations (all off by default): [agentdesk](https://github.com/emoubarak/agentdesk) (`#loop` tab), [local-inference](https://github.com/emoubarak/local-inference) (GPU gate), [browser-agents](https://github.com/emoubarak/browser-agents) (read-only staging checks), and `graphify` (code-graph context).
 
 ## Requirements
 

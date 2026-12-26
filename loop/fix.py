@@ -30,6 +30,7 @@ What you have to do:
 - Never guess the format of a command's output or of an API: read the code that already uses it, or run the command in
   your copy; if you cannot check, say so in your summary.
 - Follow the repository's own instructions for contributors (language of messages, docs to update in the same change).
+- If your change adds or modifies CLI options, config keys, UI screens, or user-visible behavior, update `README.md` in the same change (and re-run `demo/shot.py` or the repository's screenshot script if one exists).
 - No network access to outside sites; work from what the issue and the code say.
 - If a test fails for a reason foreign to the issue (the copy's environment), do not "fix" it: say so.
 - This command must pass: {test}

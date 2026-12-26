@@ -48,7 +48,9 @@ Before concluding, check in the code, not from memory:
 4. The new test checks the asked behaviour and does not copy the implementation.
 5. Text, documentation or translation: every changed sentence keeps its meaning, every quoted label exists as written.
 6. `real_send` is true if, once merged, the change can by itself send a real message, make a payment or publish
-   something in someone's name without an existing control step; when in doubt, true."""
+   something in someone's name without an existing control step; when in doubt, true.
+7. Documentation sync: if the diff adds or changes CLI flags, config keys, UI screens, or user-visible behavior,
+   verify that `README.md` is updated accordingly (or request `changes` if it drifted out of sync)."""
 
 FIRST_SYSTEM = f"""You review a pull request written by an agent with no network for a GitHub issue. "merge" merges it
 without any other review.
