@@ -179,6 +179,34 @@ def read_json(path, default):
         return default
 
 
+def _visibility_cached(repos):
+    """Map repo -> is_private using a 24h state cache (read-only status/listing; writes.py always re-checks live)."""
+    cache_file = config.state_dir() / "visibility-cache.json"
+    now = __import__("time").time()
+    cached = read_json(cache_file, {})
+    result, missing = {}, []
+    for r in repos:
+        entry = cached.get(r.lower())
+        if isinstance(entry, dict) and now - float(entry.get("at") or 0) < 86400 and "private" in entry:
+            result[r] = bool(entry["private"])
+        else:
+            missing.append(r)
+    if missing:
+        with ThreadPoolExecutor(8) as pool:
+            fetched = list(pool.map(writes.is_private, missing))
+        for r, is_priv in zip(missing, fetched):
+            result[r] = bool(is_priv)
+            cached[r.lower()] = {"private": bool(is_priv), "at": now}
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cached, indent=1))
+            os.replace(tmp, cache_file)
+        except OSError:
+            pass
+    return [result[r] for r in repos]
+
+
 def repositories(include_public=False):
     """{"owner/name": {dir, test, tests, manual_merge, private}}, hand-written entries first. Private repositories
     plus public repositories explicitly opted in by the owner (or all discovered public repos when include_public=True)."""
@@ -191,7 +219,6 @@ def repositories(include_public=False):
     opted = set(on) | {k for k, v in _repo_overrides().items() if v.get("mode") in ("auto-merge", "pr-only")}
     for full in sorted(opted):
         if full not in known:
-            # preserve case from choices if possible
             orig = next((x for x in ((_choices().get("loop") or {}).get("on") or []) if x.lower() == full), None)
             if not orig:
                 orig = next((k for k in ((_choices().get("loop") or {}).get("repos") or {}) if k.lower() == full), full)
@@ -199,8 +226,7 @@ def repositories(include_public=False):
             if os.path.isdir(os.path.join(d, ".git")):
                 out[orig] = {"dir": d, "test": guess_test(d)}
                 known.add(full)
-    with ThreadPoolExecutor(8) as pool:          # one GitHub question per repository
-        private = list(pool.map(writes.is_private, out))
+    private = _visibility_cached(list(out.keys()))
     kept = {}
     for (k, v), is_priv in zip(out.items(), private):
         if is_priv or include_public or is_public_opted_in(k):
