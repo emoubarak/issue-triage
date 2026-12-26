@@ -6,8 +6,28 @@ import re
 import time
 
 import config
+import retry
 import writes
 from loop import chain, settings
+
+_READY_CACHE = {}  # repo_lower -> (timestamp, set_of_issue_numbers)
+
+
+def _live_ready_numbers(repo):
+    """Open issue numbers carrying the 'ready' label on GitHub (cached 60s; None if gh fails)."""
+    key = repo.lower()
+    now = time.time()
+    cached = _READY_CACHE.get(key)
+    if cached and now - cached[0] < 60:
+        return cached[1]
+    try:
+        raw = retry.sh(["gh", "issue", "list", "--repo", repo, "--label", "ready", "--state", "open",
+                        "--limit", "200", "--json", "number"], check=True)
+        nums = {int(x["number"]) for x in json.loads(raw or "[]") if "number" in x}
+        _READY_CACHE[key] = (now, nums)
+        return nums
+    except (RuntimeError, ValueError, OSError):
+        return None
 
 VERSION = 1                 # raise it to give every rejected ticket one more try (new model, new rules)
 DONE = {"pr", "merged_doc", "merged", "already_closed", "pr_closed", "needs_go", "closed_triage"}
@@ -136,7 +156,8 @@ def candidates(state, repos, counts=None, names=None):
                None if to_try(prev) else f"already judged ({prev.get('status')})")
         if not why and settings.ready_only(repo, repos.get(repo)):
             labels = {str(x).lower() for x in (e.get("labels") or [])}
-            if "ready" not in labels:
+            live_ready = _live_ready_numbers(repo) if "ready" not in labels else None
+            if "ready" not in labels and (live_ready is None or int(n) not in live_ready):
                 why = "waiting for label ready (pr-only mode)"
         if not why and too_much_doc(e) and not to_rework(prev):
             why = "documentation or labels estimated too long"
