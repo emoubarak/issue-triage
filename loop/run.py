@@ -23,7 +23,7 @@ import close  # noqa: E402
 import config  # noqa: E402
 import retry  # noqa: E402
 import writes  # noqa: E402
-from loop import external, fix, review, settings, state  # noqa: E402
+from loop import chain, external, fix, review, settings, state  # noqa: E402
 
 PAUSE_AFTER_FAILURE = 6 * 3600
 CUTS_MAX = 6           # cuts per ticket and per day that count for nothing; beyond, a transient error
@@ -339,7 +339,7 @@ def continuous(repos, o):
         if not o.no_entry and time.time() - last_entry >= o.entry_every * 60:
             if why := not_ready():
                 print(f"not ready: {why}", flush=True)
-                sleep(600)
+                sleep(60)
                 continue
             try:
                 entry(repos, state.load(), report.say, end, cut_reason)
@@ -403,9 +403,11 @@ def continuous(repos, o):
             print(f"{datetime.now():%H:%M} no candidate: next check in {round(next_entry() / 60)} min", flush=True)
             sleep(next_entry())
             continue
-        if why := not_ready():
+        next_entries = chain.select_fix_entries(chosen[0]["repo"], difficulty=chosen[0].get("difficulty", 1))
+        needs_local = not next_entries or not chain.is_frontier(next_entries[0])
+        if needs_local and (why := not_ready()):
             print(f"not ready: {why}", flush=True)
-            sleep(600)
+            sleep(60)
             continue
         r, prev = handle(repos, chosen[0], o, report, True)
         if r["status"] == "pr" or follow_up(r, prev, report, o.dry):
