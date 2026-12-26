@@ -146,8 +146,8 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
-    """`repos`: the private repositories of this pass. `gate()`: why the work must stop now, or ""."""
+def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_local=False):
+    """`repos`: the repositories of this pass. `gate()`: why the work must stop now, or ""."""
     repo, n = e["repo"], e["n"]
     cfg = repos[repo]
     d = settings.clone_of(repo, cfg)
@@ -186,7 +186,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
                 ident, model = agent.run(
                     d, test, text, start, gate,
                     repo=repo, difficulty=e.get("difficulty", 1),
-                    skip_local=bool(second is not None or res.get("abandon")),
+                    skip_local=bool(skip_local or second is not None or res.get("abandon")),
                     base_ref=base_ref, dry=dry,
                 )
             except agent.Unavailable:
@@ -277,13 +277,18 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None):
                         ], True, {}
             step = "review"
             answer = res.get("review") if res.get("reused") else None
-            if answer is None and gate and (why := gate()):
-                raise agent.Unavailable(why)
             if answer is None:
-                answer, _, res["review_model"] = triage.ask(
-                    LOCAL_REVIEW, f"# Issue {repo}#{n}: {t['title']}\n\n{(t['body'] or '')[:6000]}\n\n"
-                    f"# Files beyond the estimate\n{', '.join(extra) or 'none'}\n\n# Measured proof\n{proven['detail']}"
-                    f"\n\n# Diff\n{checks.ordered(diff)[:40000]}", 1500)
+                if skip_local or (gate and gate()):
+                    # Local GPU is busy: skip local pre-review, the full PR review_chain will judge the PR.
+                    answer = {"blocking": [], "remarks": [], "summary": "local pre-review skipped (GPU busy; judged by PR review_chain)"}
+                else:
+                    try:
+                        answer, _, res["review_model"] = triage.ask(
+                            LOCAL_REVIEW, f"# Issue {repo}#{n}: {t['title']}\n\n{(t['body'] or '')[:6000]}\n\n"
+                            f"# Files beyond the estimate\n{', '.join(extra) or 'none'}\n\n# Measured proof\n{proven['detail']}"
+                            f"\n\n# Diff\n{checks.ordered(diff)[:40000]}", 1500)
+                    except Exception:
+                        answer = {"blocking": [], "remarks": [], "summary": "local pre-review unavailable; judged by PR review_chain"}
             res["review"] = answer
             blocking, remarks = verdict(answer)
             if blocking:

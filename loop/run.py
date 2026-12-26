@@ -251,7 +251,7 @@ def summary_line(key, title, r):
     return line
 
 
-def handle(repos, e, o, report, continuous):
+def handle(repos, e, o, report, continuous, skip_local=False):
     """One ticket, recorded. Returns (record, previous record)."""
     key = f"{e['repo']}#{e['n']}"
     prev = state.load().get(key)
@@ -263,7 +263,7 @@ def handle(repos, e, o, report, continuous):
         return checked[1]
 
     r = fix.ticket(repos, e, o.dry, prev if prev and prev.get("status") in TRIED_AGAIN else None,
-                   merge_docs=not continuous, gate=gate)
+                   merge_docs=not continuous, gate=gate, skip_local=skip_local)
     r["duration_min"] = round((time.time() - began) / 60, 1)
     r["when"] = datetime.now().isoformat(timespec="minutes")
     r.pop("new_run", None)
@@ -338,16 +338,15 @@ def continuous(repos, o):
             continue
         if not o.no_entry and time.time() - last_entry >= o.entry_every * 60:
             if why := not_ready():
-                print(f"not ready: {why}", flush=True)
-                sleep(60)
-                continue
-            try:
-                entry(repos, state.load(), report.say, end, cut_reason)
-                last_entry = time.time()
-            except Cut as ex:
-                print(f"entry cut: {ex}", flush=True)
-                sleep(o.gap or 60)
-                continue
+                print(f"entry deferred (local GPU busy: {why}); continuing with ready candidates", flush=True)
+            else:
+                try:
+                    entry(repos, state.load(), report.say, end, cut_reason)
+                    last_entry = time.time()
+                except Cut as ex:
+                    print(f"entry cut: {ex}", flush=True)
+                    sleep(o.gap or 60)
+                    continue
         if not o.no_review and (last_review is None or time.time() - last_review >= 600):
             try:
                 review.review_all(repos, report.say, o.dry, stop=lambda: paused() or ("time is up" if not left() else ""))
@@ -404,12 +403,17 @@ def continuous(repos, o):
             sleep(next_entry())
             continue
         next_entries = chain.select_fix_entries(chosen[0]["repo"], difficulty=chosen[0].get("difficulty", 1))
-        needs_local = not next_entries or not chain.is_frontier(next_entries[0])
-        if needs_local and (why := not_ready()):
-            print(f"not ready: {why}", flush=True)
-            sleep(60)
-            continue
-        r, prev = handle(repos, chosen[0], o, report, True)
+        local_busy = not_ready()
+        skip_local = False
+        if local_busy:
+            if chain.has_frontier(next_entries) and chain.frontier_allowed():
+                skip_local = True
+                print(f"local GPU busy ({local_busy}): falling back to next model in fix_chain", flush=True)
+            else:
+                print(f"not ready: {local_busy}", flush=True)
+                sleep(60)
+                continue
+        r, prev = handle(repos, chosen[0], o, report, True, skip_local=skip_local)
         if r["status"] == "pr" or follow_up(r, prev, report, o.dry):
             last_review = None
         kind = "cut" if r.get("unavailable") else r["status"]
