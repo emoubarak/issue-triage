@@ -124,6 +124,8 @@ def _command_entry(fix, entry, d, test, prompt, start, out, gate, base_ref="orig
         git("add", "-A")
         diff = git("diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", base).decode(
             errors="surrogateescape")
+        if error and not diff.strip():
+            raise Unavailable(f"{spec['name']}: {error}")
         (out / "diff.patch").write_text(diff, errors="surrogateescape")
         ok, tail = False, ""
         if diff.strip():
@@ -163,6 +165,8 @@ def _command(fix, d, test, prompt, start, out, gate, base_ref="origin/HEAD"):
         git("add", "-A")
         diff = git("diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", base).decode(
             errors="surrogateescape")
+        if error and not diff.strip():
+            raise Unavailable(f"{engine.name(fix)}: {error}")
         (out / "diff.patch").write_text(diff, errors="surrogateescape")
         ok, tail = False, ""
         if diff.strip():

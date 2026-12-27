@@ -200,14 +200,13 @@ def fix_command_spec(entry, workdir):
             "name": model,
         }
     if kind == "agy":
-        cmd = [_agy_bin(), "--input-format", "stream-json", "--output-format", "stream-json",
+        cmd = [_agy_bin(), "-p", "{prompt}", "--output-format", "text",
                "--dangerously-skip-permissions", "--disable-slash-commands",
                "--settings", json.dumps({"trustedWorkspaces": [os.path.realpath(workdir)]})]
         if model:
             cmd += ["--model", model]
         if entry.get("thinking"):
             cmd += ["--effort", entry["thinking"]]
-        cmd += ["-i", "{prompt}"]
         return {
             "type": "command",
             "command": cmd,
