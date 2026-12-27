@@ -57,6 +57,61 @@ class IncrementalUnitTest(unittest.TestCase):
             }) + "\n")
             rec2 = triage.latest_triage_records(runs, "acme/shop")
             self.assertTrue(rec2[7][2])
+            # Same-day triage folder skips re-triage so estimate.py --repo <day> can finish it
+            rec_same_day = triage.latest_triage_records(runs, "acme/shop", day="2026-12-20")
+            self.assertTrue(rec_same_day[7][2])
+
+
+class BusyLockCloudFallbackTest(unittest.TestCase):
+    def test_continuous_falls_back_to_cloud_while_busy_lock_held(self):
+        import fcntl
+        import os
+        from unittest import mock
+        import config
+        from loop import run as loop_run
+
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = Path(folder)
+            cfg = tmp / "config.toml"
+            cfg.write_text(
+                '[output]\nruns_dir = "runs"\n'
+                '[loop]\nbusy_lock = "weekly.lock"\n'
+                'fix_chain = "local:local-model, opencode-go/deepseek-v4.1-flash"\n'
+                'frontier_daily_limit = 0\n'
+            )
+            runs = tmp / "runs"
+            runs.mkdir()
+            (runs / "effort-2026-12-27.jsonl").write_text(json.dumps({
+                "repo": "acme/shop", "n": 1, "title": "Fix bug", "difficulty": 2,
+                "agent_ready": True, "blockers": [], "verdict": "not_started", "files": ["a.py"],
+            }) + "\n")
+            seen = []
+
+            def fake_handle(repos, e, o, report, continuous, skip_local=False):
+                seen.append((f"{e['repo']}#{e['n']}", skip_local))
+                return {"status": "pr", "pr": "https://github.com/acme/shop/pull/1"}, None
+
+            with mock.patch.dict(os.environ, {"ISSUE_TRIAGE_CONFIG": str(cfg), "ISSUE_TRIAGE_HOME": str(tmp)}):
+                config.load.cache_clear()
+                try:
+                    with open(tmp / "weekly.lock", "a") as held:
+                        fcntl.flock(held, fcntl.LOCK_EX)
+                        self.assertTrue(loop_run.busy())
+                        opts = mock.Mock(duration=30, max_open=10, entry_every=60, gap=0, dry=True,
+                                         no_entry=False, no_review=True)
+                        with mock.patch.object(loop_run, "paused", return_value=""), \
+                             mock.patch.object(loop_run, "not_ready", return_value=""), \
+                             mock.patch.object(loop_run, "open_count", return_value=0), \
+                             mock.patch.object(loop_run, "close_done", return_value=[]), \
+                             mock.patch.object(loop_run, "reconcile_blocked", return_value=[]), \
+                             mock.patch.object(loop_run.ci_watch, "check_all", return_value=[]), \
+                             mock.patch.object(loop_run, "handle", side_effect=fake_handle), \
+                             mock.patch.object(loop_run, "follow_up", return_value=False):
+                            code = loop_run.continuous({"acme/shop": {"dir": str(tmp), "test": "true"}}, opts)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(seen, [("acme/shop#1", True)])
+                finally:
+                    config.load.cache_clear()
 
 
 class IncrementalPipelineTest(unittest.TestCase):

@@ -372,7 +372,7 @@ def handle(repos, e, o, report, continuous, skip_local=False):
 
     def gate():
         if time.time() - checked[0] > 5:
-            checked[:] = [time.time(), cut_reason()]
+            checked[:] = [time.time(), paused() if skip_local else cut_reason()]
         return checked[1]
 
     r = fix.ticket(repos, e, o.dry, prev if prev and prev.get("status") in TRIED_AGAIN else None,
@@ -528,10 +528,6 @@ def continuous(repos, o):
         if why := paused():
             print(f"stop: {why}", flush=True)
             break
-        if busy():
-            print("busy lock held: waiting", flush=True)
-            sleep(600)
-            continue
         cur_head = _git_head() if start_head else ""
         if cur_head and cur_head != start_head and left() >= 300:
             if _can_reload():
@@ -540,8 +536,8 @@ def continuous(repos, o):
             report.say(f"- {datetime.now():%H:%M} code updated ({start_head[:7]} -> {cur_head[:7]}) but import check failed: staying on running code")
             start_head = cur_head
         if not o.no_entry and time.time() - last_entry >= o.entry_every * 60:
-            if why := not_ready():
-                print(f"entry deferred (local GPU busy: {why}); continuing with ready candidates", flush=True)
+            if why := ("busy lock held" if busy() else "") or not_ready():
+                print(f"entry deferred ({why}); continuing with ready candidates", flush=True)
             else:
                 try:
                     entry(repos, state.load(), report.say, end, cut_reason)
@@ -610,11 +606,12 @@ def continuous(repos, o):
         chosen = [e for e in chosen if under_repo_cap(e)]
         chosen.sort(key=lambda e: (not (everything.get(f"{e['repo']}#{e['n']}") or {}).get("unavailable"), not rework(e)))
         if not chosen:
-            print(f"{datetime.now():%H:%M} no candidate: next check in {round(next_entry() / 60)} min", flush=True)
-            sleep(next_entry())
+            wait_s = 60 if busy() else next_entry()
+            print(f"{datetime.now():%H:%M} no candidate: next check in {max(1, round(wait_s / 60))} min", flush=True)
+            sleep(wait_s)
             continue
         next_entries = chain.select_fix_entries(chosen[0]["repo"], difficulty=chosen[0].get("difficulty", 1))
-        local_busy = not_ready()
+        local_busy = ("busy lock held" if busy() else "") or not_ready()
         skip_local = False
         if local_busy:
             if chain.has_frontier(next_entries) and chain.frontier_allowed():

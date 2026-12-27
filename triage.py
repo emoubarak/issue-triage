@@ -233,9 +233,12 @@ def _valid_effort_times(runs, repo):
     return seen
 
 
-def latest_triage_records(runs, repo):
-    """{n: (result_dict, mtime, has_effort)} from previous valid triage runs of `repo`."""
+def latest_triage_records(runs, repo, day=None):
+    """{n: (result_dict, mtime, has_effort)} from previous valid triage runs of `repo`.
+    If `day` is given and the latest valid triage is already in `<day>-<slug>`, `has_effort` is treated as ready for
+    triage so `estimate.py --repo <repo> <day>` can finish estimating without re-running the triage."""
     slug = repo.replace("/", "_")
+    today_folder = f"{day}-{slug}" if day else None
     effort_times = _valid_effort_times(runs, repo)
     found = {}
     for folder in sorted(p for p in runs.glob(f"20??-??-??-{slug}") if p.is_dir()):
@@ -254,8 +257,8 @@ def latest_triage_records(runs, repo):
             if prev and prev[1] > mtime:
                 continue
             effort_path = folder / f"{n}.effort.json"
-            has_effort = False
-            if effort_path.exists():
+            has_effort = folder.name == today_folder
+            if not has_effort and effort_path.exists():
                 try:
                     eff = json.loads(effort_path.read_text())
                     has_effort = isinstance(eff, dict) and "error" not in eff and "agent_ready" in eff
@@ -365,7 +368,7 @@ def main():
         numbers = o.numbers
     elif o.incremental:
         open_issues = list_open_issues(o.repo)
-        prev_map = latest_triage_records(config.runs_dir(), o.repo)
+        prev_map = latest_triage_records(config.runs_dir(), o.repo, day=o.day or str(date.today()))
         numbers, skipped = [], 0
         for item in open_issues:
             n, upd = item["number"], item.get("updatedAt", "")

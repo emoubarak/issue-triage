@@ -109,6 +109,7 @@ def main(argv=None):
     a = argparse.ArgumentParser(description="Estimate the work left on triaged issues (read-only).")
     a.add_argument("day", nargs="?", default=str(date.today()), help="triage run to read (default: today)")
     a.add_argument("--only", nargs="+", metavar="owner/name#n", help="estimate these issues only")
+    a.add_argument("--repo", metavar="owner/name", help="estimate this repository only (appends to the effort file)")
     a.add_argument("--out", help="JSONL file name inside runs_dir (default: effort-<day>.jsonl)")
     a.add_argument("--incremental", action="store_true",
                    help="reuse valid effort files already written for today's triage")
@@ -121,10 +122,13 @@ def main(argv=None):
             if '"agent_ready": true' in line:
                 e = json.loads(line)
                 ready.add(f"{e['repo']}#{e['n']}")
-    # --only appends, so that estimating a few issues again does not erase the rest of the day
-    with open(runs / (o.out or f"effort-{o.day}.jsonl"), "a" if o.only else "w") as out:
+    append_mode = bool(o.only or o.repo)
+    # --only / --repo append so per-repo streaming does not erase earlier repos of the same day
+    with open(runs / (o.out or f"effort-{o.day}.jsonl"), "a" if append_mode else "w") as out:
         for run in sorted(p for p in runs.glob(f"{o.day}-*") if p.is_dir()):
             repo = run.name[len(o.day) + 1:].replace("_", "/", 1)
+            if o.repo and repo != o.repo:
+                continue
             tests, cfg = repo_tools(config.clone_path(repo), _base_ref(repo))
             for path in sorted(run.glob("[0-9]*.json")):
                 if path.name.count(".") > 1:
@@ -149,8 +153,9 @@ def main(argv=None):
                         except (OSError, ValueError):
                             cached = None
                         if isinstance(cached, dict) and "error" not in cached and "agent_ready" in cached:
-                            out.write(json.dumps(cached, ensure_ascii=False) + "\n")
-                            out.flush()
+                            if not append_mode:
+                                out.write(json.dumps(cached, ensure_ascii=False) + "\n")
+                                out.flush()
                             continue
                 dossier = (run / f"{result['n']}.dossier.md").read_text()
                 estimate(repo, result, run, context(dossier, result, tests, cfg), out, failed)
