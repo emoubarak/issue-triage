@@ -88,6 +88,7 @@ Not started: 1 | Unclear or low score: 0 | Errors: 0
 - **Difficulty routing**: simple issues (difficulty 1-2) start on your local model and fall back to cloud; harder issues (3-4) go straight to frontier models.
 - **Measured test proof**: every fix must include a test that **fails on the base commit** and **passes on the PR head**. Weakened existing tests or edits to generated files are rejected automatically.
 - **Per-repo merge modes**: set each repository to `auto-merge`, `pr-only` (holds PRs for manual release/staging with a configurable `base_branch` and `ready` label gate), or `off`.
+- **Cross-repo ticket routing (`[routes]`)**: keep private issues in one hub repository tagged by label, while triaging, estimating, fixing and opening PRs against the target repository (with anonymized public PR titles/bodies, local `pre-push` hook enforcement, and automatic closing of the hub issue after merge).
 - **External PR pre-review**: read-only security and quality review for incoming external PRs on public repositories (`issue-triage review-external`), with draft replies and notifications.
 - **Optional tooling hooks**: injects code-graph context (`graphify`), runs responsive UI verification commands, and supports read-only staging browser checks.
 

@@ -320,7 +320,7 @@ def fresh(url, head):
     raise Later("GitHub has not computed whether the pull request is mergeable")
 
 
-def merge(repo, url, head, key, dry, text):
+def merge(repo, url, head, key, dry, text, issue_repo=None, n=None):
     """(action, refusal)."""
     if not may(dry, "comment", "merge"):
         return None, None
@@ -334,6 +334,16 @@ def merge(repo, url, head, key, dry, text):
                 raise Later(f"not merged ({str(ex)[-150:]})") from ex
             return None, f"merge refused by GitHub: {str(ex)[-200:]}"
     update_ticket(key, status="merged", merged_at=datetime.now().isoformat(timespec="minutes"))
+    if issue_repo and issue_repo != repo and n and not dry:
+        try:
+            if writes.allowed("comment"):
+                writes.issue_comment(issue_repo, n, f"Merged in {repo}: {url}")
+            if writes.allowed("close"):
+                writes.issue_close(issue_repo, n, True)
+            if settings.loop().get("status_labels", False):
+                writes.issue_labels(issue_repo, n, remove=("agent-wip", "agent-pr", "agent-blocked"))
+        except Exception:
+            pass
     return "squash merged", None
 
 
@@ -363,7 +373,7 @@ def cannot_send_back(view, record):
     return []
 
 
-def hold(repo, url, n, view, key, answer, who, measured, reasons, dry):
+def hold(repo, url, n, view, key, answer, who, measured, reasons, dry, issue_repo=None):
     """Never merged by itself: comments and the go label; the ticket is final."""
     go = settings.loop()["go_label"]
     if not may(dry, "comment", "label"):
@@ -375,7 +385,7 @@ def hold(repo, url, n, view, key, answer, who, measured, reasons, dry):
     comment(url, opinion(answer, who, measured) + f"\n\n**Checked at {str(head)[:8]}, not merged by itself**: {detail}"
             f"\n\nTo merge (refused if the head moved): `{command}`")
     if n:
-        writes.issue_comment(repo, n, f"Follow-up: {url} was reviewed but is not merged by itself ({detail[:600]}). "
+        writes.issue_comment(issue_repo or repo, n, f"Follow-up: {url} was reviewed but is not merged by itself ({detail[:600]}). "
                              f"It waits for you: `{command}`.")
     writes.label_create(repo, go, "b60205", "Waits for the owner before merging")
     writes.pr_labels(repo, url, add=go)
@@ -393,7 +403,7 @@ def close_orphan(url, reason, dry=False):
     writes.pr_close(repo, url, not foreign_commits(view), cwd=settings.workdir())
 
 
-def abandon(repo, url, key, n, reasons, dry, text, head):
+def abandon(repo, url, key, n, reasons, dry, text, head, issue_repo=None):
     """Closed (branch deleted unless someone else committed on it); the ticket goes back once to the loop with the
     reasons, then leaves it. The state is written before closing: a lost answer does not lose the ticket."""
     if not may(dry, "comment", "close"):
@@ -418,7 +428,7 @@ def abandon(repo, url, key, n, reasons, dry, text, head):
         if pr_view(url).get("state") == "OPEN":
             raise
     if final and n:
-        writes.issue_comment(repo, n, f"Follow-up: the loop closed {url} ({then}). Reasons:\n"
+        writes.issue_comment(issue_repo or repo, n, f"Follow-up: the loop closed {url} ({then}). Reasons:\n"
                              + "\n".join(f"- {r}" for r in reasons)[:3000])
     return "pull request closed, " + then
 
@@ -506,6 +516,8 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     key, n = ticket_of(url, view.get("headRefName"), everything)
     ticket_record = everything.get(key) if key else None
     key = key or (f"{repo}#{n}" if n else None)
+    issue_repo = key.rpartition("#")[0] if key and "#" in key else repo
+    cross_repo = issue_repo != repo
     branch = view["headRefName"]
     retry.sh(["git", "-C", d, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], check=True)
     retry.sh(["git", "-C", d, "fetch", "-q", "origin"], check=True)
@@ -517,9 +529,17 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     measured = record.get("measured") or measure(repo, d, head, base, diff, test)
     record.update(sha=head, measured=measured, ticket=key)
     keep(url, record)
-    issue = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json", "title,body"], check=True)) \
+    issue = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", issue_repo, "--json", "title,body"], check=True)) \
         if n else {}
     message = first_message(repo, n, issue, view, base, diff, test, measured)
+    if cross_repo and not cfg.get("private", True):
+        message += (
+            "\n\n## Public PR privacy check\n"
+            "This pull request targets a PUBLIC repository from a private issue tracker. "
+            "Verify that the diff, PR title, PR body and commit messages contain ZERO private account handles, "
+            "emails, hostnames, local paths, or references to the private issue tracker. "
+            "Request \"changes\" if any private trace is present.\n"
+        )
     answer, who = None, None
     if not record.get("second_required"):
         answer, who = judge(record, "first", reviewers["first"], FIRST_SYSTEM, message, FIRST_VERDICTS, d, head, base,
@@ -548,7 +568,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
         if blocked := g["hold"] + g["hard"] + g["soft"]:
             doubts += ['first review says "merge", but: ' + x for x in blocked]
         else:
-            action, refusal = merge(repo, url, head, key, dry, opinion(answer, who, measured))
+            action, refusal = merge(repo, url, head, key, dry, opinion(answer, who, measured), issue_repo=issue_repo, n=n)
             if refusal:
                 doubts.append(refusal)
     if not doubts and verdict == "changes":
@@ -564,7 +584,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     if doubts and not action:
         if not engine.configured(reviewers["second"]):
             verdict, reasons = "human", doubts
-            action = hold(repo, url, n, view, key, None, "no second reviewer", measured, doubts, dry)
+            action = hold(repo, url, n, view, key, None, "no second reviewer", measured, doubts, dry, issue_repo=issue_repo)
         else:
             second, who = judge(record, "second", reviewers["second"], SECOND_SYSTEM,
                                 second_message(message, view, answer, doubts), SECOND_VERDICTS, d, head, base, url,
@@ -590,9 +610,9 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
                 elif g["hold"] or second.get("real_send"):
                     verdict = "needs_go"
                     reasons += g["hold"]
-                    action = hold(repo, url, n, view, key, second, who, measured, reasons, dry)
+                    action = hold(repo, url, n, view, key, second, who, measured, reasons, dry, issue_repo=issue_repo)
                 else:
-                    action, refusal = merge(repo, url, head, key, dry, opinion(second, who, measured))
+                    action, refusal = merge(repo, url, head, key, dry, opinion(second, who, measured), issue_repo=issue_repo, n=n)
                     if refusal:
                         verdict, text = "changes", refusal + ": redo the diff on the current base"
                         reasons.append(refusal)
@@ -604,7 +624,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
                     action = send_back(url, view, key, text or "; ".join(map(str, reasons)), dry,
                                        opinion(second, who, measured))
             if verdict == "abandon" and not action:
-                action = abandon(repo, url, key, n, reasons, dry, opinion(second, who, measured), head)
+                action = abandon(repo, url, key, n, reasons, dry, opinion(second, who, measured), head, issue_repo=issue_repo)
     record.update(final=verdict, final_reasons=reasons, reviewed_by=who)
     if action:
         record["action"] = action

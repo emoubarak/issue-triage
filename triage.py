@@ -78,21 +78,38 @@ def _base_ref(repo):
     return f"origin/{branch}" if branch else "origin/HEAD"
 
 
-def build_dossier(repo, d, n, base_ref="origin/HEAD"):
-    """(issue, related commit hashes, dossier text). Hashes of indirect commits end with "*"."""
+def resolve_target(repo, d, labels, base_ref="origin/HEAD", fetched=None):
+    """(code_repo, code_dir, code_base_ref) using [routes] when the target clone exists locally."""
+    target = config.route_target(repo, labels)
+    if target != repo:
+        target_dir = config.clone_path(target)
+        if os.path.isdir(target_dir):
+            target_base = _base_ref(target)
+            if fetched is not None and target not in fetched:
+                fetch(target_dir, base_ref=target_base)
+                fetched.add(target)
+            return target, target_dir, target_base
+    return repo, d, base_ref
+
+
+def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None):
+    """(issue, related commit hashes, dossier text, code_repo, code_head). Indirect commit hashes end with '*'."""
     t = gh_json(["gh", "issue", "view", str(n), "--repo", repo, "--json",
                  "number,title,body,comments,createdAt,updatedAt,labels"])
+    code_repo, code_dir, code_base = resolve_target(repo, d, t.get("labels") or [], base_ref=base_ref, fetched=fetched)
+    code_head = repo_head(code_dir, base_ref=code_base)[0]
+    routed_note = f"\nTarget repository: {code_repo}" if code_repo != repo else ""
     parts = [f"# Issue #{n}: {t['title']}\nCreated {t['createdAt'][:10]}, updated {t['updatedAt'][:10]}, "
-             f"labels: {', '.join(x['name'] for x in t['labels']) or 'none'}\n\n{t['body'] or ''}"]
+             f"labels: {', '.join(x['name'] for x in t['labels']) or 'none'}{routed_note}\n\n{t['body'] or ''}"]
     for c in t["comments"]:
         parts.append(f"## Comment ({c['createdAt'][:10]})\n{c['body']}")
     neighbours = similar.dossier_section(repo, n, t["title"], t["body"] or "")
     if neighbours:
         parts.append(neighbours)   # before the commits: truncation at MAX_DOSSIER then cuts diffs, not this list
-    shas = sh(["git", "log", base_ref, "--format=%h", "-E", f"--grep=#{n}\\b"], d).split()
+    shas = sh(["git", "log", code_base, "--format=%h", "-E", f"--grep=#{n}\\b"], code_dir).split()
 
     def show(sha):
-        text = sh(["git", "show", "--stat", "-p", "--format=commit %h %ad%n%B", "--date=short", sha], d)
+        text = sh(["git", "show", "--stat", "-p", "--format=commit %h %ad%n%B", "--date=short", sha], code_dir)
         return text[:MAX_DIFF] + ("\n[diff truncated]" if len(text) > MAX_DIFF else "")
 
     for s in shas[:6]:
@@ -100,7 +117,7 @@ def build_dossier(repo, d, n, base_ref="origin/HEAD"):
     text = (t["body"] or "") + "\n".join(c["body"] for c in t["comments"])
     idents = set(re.findall(r"`([A-Za-z_][\w./:-]{3,60})`", text))
     lines = []
-    files = sh(["git", "ls-tree", "-r", "--name-only", base_ref], d).splitlines()
+    files = sh(["git", "ls-tree", "-r", "--name-only", code_base], code_dir).splitlines()
     for i in sorted(idents)[:25]:
         if "/" in i or re.search(r"\.[a-z]{1,5}$", i):  # looks like a path: search the tree, not the contents
             name = i.lstrip("./~")
@@ -108,15 +125,15 @@ def build_dossier(repo, d, n, base_ref="origin/HEAD"):
             if found:
                 lines.append(f"- `{i}`: FILE PRESENT in the repository ({', '.join(found[:3])})")
                 continue
-        hits = sh(["git", "grep", "-n", "-F", i, base_ref], d).splitlines()
-        hits = [h.split(":", 1)[1] if h.startswith(base_ref + ":") else h for h in hits]
+        hits = sh(["git", "grep", "-n", "-F", i, code_base], code_dir).splitlines()
+        hits = [h.split(":", 1)[1] if h.startswith(code_base + ":") else h for h in hits]
         lines.append(f"- `{i}`: {len(hits)} occurrence(s)" + "".join(f"\n    {h[:200]}" for h in hits[:4]))
     if lines:
-        parts.append(f"## Identifiers named in the issue, in the current code ({base_ref})\n" + "\n".join(lines))
+        parts.append(f"## Identifiers named in the issue, in the current code ({code_base})\n" + "\n".join(lines))
     # Indirect fixes: commits made after the issue that do not cite its number but touch the identifiers it names.
     count = {}
     for i in sorted(idents)[:15]:
-        for s in sh(["git", "log", base_ref, f"--since={t['createdAt']}", "--format=%h", "-S", i], d).split()[:5]:
+        for s in sh(["git", "log", code_base, f"--since={t['createdAt']}", "--format=%h", "-S", i], code_dir).split()[:5]:
             if s not in shas:
                 count[s] = count.get(s, 0) + 1
     indirect = sorted(count, key=lambda s: -count[s])[:4]
@@ -124,12 +141,12 @@ def build_dossier(repo, d, n, base_ref="origin/HEAD"):
         parts.append(f"## Indirect commit {s} (does not cite #{n}, touches {count[s]} identifier(s) of the issue)\n"
                      f"{show(s)}")
     shas = shas + [f"{s}*" for s in indirect]
-    prs = gh_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "30",
+    prs = gh_json(["gh", "pr", "list", "--repo", code_repo, "--state", "open", "--limit", "30",
                    "--json", "number,title,headRefName,createdAt"])   # a failed listing is not "no pull request"
     parts.append("## Pull requests still open (an open one linked to the issue means it is not fixed)\n" +
                  ("\n".join(f"- #{p['number']} {p['title']} (branch {p['headRefName']}, {p['createdAt'][:10]})"
                             for p in prs) or "none"))
-    return t, shas, "\n\n".join(parts)[:MAX_DOSSIER]
+    return t, shas, "\n\n".join(parts)[:MAX_DOSSIER], code_repo, code_head
 
 
 _JSON_MODE = True     # some servers reject response_format with a 400: the call is then sent again without it
@@ -270,8 +287,10 @@ def latest_triage_records(runs, repo, day=None):
     return found
 
 
-def is_unchanged(prev, prev_mtime, has_effort, cur_head, head_ts, cur_updated):
-    """True when neither the base branch HEAD nor the issue changed since a complete previous triage."""
+def is_unchanged(prev, prev_mtime, has_effort, cur_head, head_ts, cur_updated, code_repo=None, repo=None):
+    """True when neither the target branch HEAD, the route target, nor the issue changed since a complete triage."""
+    if code_repo and repo and (prev.get("code_repo") or repo) != code_repo:
+        return False
     verdict = (prev.get("verdict") or {}).get("verdict")
     if verdict in ("partial", "not_started", "unclear") and not has_effort:
         return False
@@ -284,17 +303,18 @@ def is_unchanged(prev, prev_mtime, has_effort, cur_head, head_ts, cur_updated):
     return head_ts <= prev_mtime - 60 and upd_ts <= prev_mtime - 60
 
 
-def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None):
+def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None):
     t0 = time.time()
-    if head is None:
-        head = repo_head(d, base_ref)[0]
-    t, shas, text = build_dossier(repo, d, n, base_ref=base_ref)
+    t, shas, text, code_repo, code_head = build_dossier(repo, d, n, base_ref=base_ref, fetched=fetched)
+    used_head = code_head or head or repo_head(d, base_ref)[0]
     (out / f"{n}.dossier.md").write_text(text)
     v, usage, model = ask(SYSTEM, text)
     if v.get("verdict") not in VERDICTS:   # it would fit no group of the queue
         raise RuntimeError(f"unexpected verdict: {str(v.get('verdict'))[:60]!r}")
     res = {"n": n, "title": t["title"], "commits": shas, "verdict": v, "model": model, "usage": [usage],
-           "head": head, "updated_at": t.get("updatedAt", "")}
+           "head": used_head, "updated_at": t.get("updatedAt", "")}
+    if code_repo != repo:
+        res["code_repo"] = code_repo
     if v.get("verdict") in CLOSING and int(v.get("close_score", 0)) >= 60:
         counter, usage, _ = ask(COUNTER, f"{text}\n\n# Opinion of the first auditor\n{json.dumps(v)}", 600)
         res["counter"] = counter
@@ -306,18 +326,18 @@ def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None):
     return res
 
 
-def _safe(repo, d, n, out, base_ref="origin/HEAD", head=None):
+def _safe(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None):
     try:
-        return triage_issue(repo, d, n, out, base_ref=base_ref, head=head)
+        return triage_issue(repo, d, n, out, base_ref=base_ref, head=head, fetched=fetched)
     except Exception as ex:
         return {"n": n, "error": str(ex)[:300], "transient": retry.transient(ex)}
 
 
 def list_open_issues(repo):
-    """Open issues with updatedAt; if GitHub still does not answer after retries, give up on the repository."""
+    """Open issues with updatedAt and labels; if GitHub still does not answer after retries, give up on the repo."""
     try:
         return gh_json(["gh", "issue", "list", "--repo", repo, "--state", "open",
-                        "--limit", "500", "--json", "number,updatedAt"])
+                        "--limit", "500", "--json", "number,updatedAt,labels"])
     except (RuntimeError, ValueError) as ex:
         print(f"ERROR {repo}: cannot list issues ({str(ex)[:200]})", flush=True)
         sys.exit(1)
@@ -363,7 +383,9 @@ def main():
         a.error(f"no local clone at {d}")
     base_ref = _base_ref(o.repo)
     fetch(d, base_ref=base_ref)
-    cur_head, head_ts = repo_head(d, base_ref=base_ref)
+    fetched = {o.repo}
+    heads = {o.repo: repo_head(d, base_ref=base_ref)}
+    cur_head, head_ts = heads[o.repo]
     if o.numbers:
         numbers = o.numbers
     elif o.incremental:
@@ -372,8 +394,13 @@ def main():
         numbers, skipped = [], 0
         for item in open_issues:
             n, upd = item["number"], item.get("updatedAt", "")
+            code_repo, code_dir, code_base = resolve_target(o.repo, d, item.get("labels") or [],
+                                                            base_ref=base_ref, fetched=fetched)
+            if code_repo not in heads:
+                heads[code_repo] = repo_head(code_dir, base_ref=code_base)
+            t_head, t_ts = heads[code_repo]
             prev = prev_map.get(n)
-            if prev and is_unchanged(prev[0], prev[1], prev[2], cur_head, head_ts, upd):
+            if prev and is_unchanged(prev[0], prev[1], prev[2], t_head, t_ts, upd, code_repo=code_repo, repo=o.repo):
                 skipped += 1
             else:
                 numbers.append(n)
@@ -391,7 +418,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(o.j) as pool, open(out / "results.jsonl", "a") as f:
         def run(nums):
-            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref, head=cur_head), nums):
+            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref, head=cur_head, fetched=fetched),
+                                nums):
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
                 f.flush()
                 print_line(res)

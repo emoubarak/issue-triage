@@ -47,6 +47,13 @@ duplicate_threshold = 0.92
 # Repositories close.py may close issues in, as "owner/name". Empty: none.
 repos = []
 
+[routes]
+# Optional: when one private hub repository holds issues for other repositories (tagged by label),
+# map label -> "owner/target-repo". Triage, estimation and the fix loop work against the target clone
+# while reading and closing the issue in the hub repository.
+# [routes."your-org/hub"]
+# tool-a = "your-login/tool-a"
+
 [output]
 runs_dir = "runs"
 index_db = "~/.local/share/issue-triage/similar.sqlite"

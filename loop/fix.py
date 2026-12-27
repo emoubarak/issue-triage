@@ -11,6 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import config
 import retry
 import triage
 import writes
@@ -100,10 +101,22 @@ def verdict(answer):
     return list(answer.get("blocking") or []), list(answer.get("remarks") or [])
 
 
-def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None, base_branch=""):
+def _public_pr_title(n, answer):
+    """Neutral technical title for a public PR opened from a private hub issue (never copies the private title)."""
+    raw = str((answer or {}).get("summary") or "").strip() if isinstance(answer, dict) else ""
+    summary = raw.splitlines()[0].strip() if raw else ""
+    summary = re.sub(r"^(?:The diff|This diff|This PR|This change)\s+", "", summary, flags=re.I).strip()
+    if summary and not re.search(r"local pre-review (skipped|unavailable)", summary, re.I):
+        summary = summary[0].upper() + summary[1:]
+        return summary[:72].rstrip(" .,;:")
+    return f"Fix routed issue #{n}"
+
+
+def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None, base_branch="",
+            cross_repo=False, is_public=False):
     """URL of the ticket's pull request. `replace`: the open one receives the new diff (forced push on its branch),
     never a second pull request; without it an open one is kept as it is."""
-    branch = branch or f"agent/{n}-{slug(title)}"
+    branch = branch or (f"agent/hub-{n}" if (cross_repo and is_public) else f"agent/{n}-{slug(title)}")
     git(d, "fetch", "-q", "origin")
     base_ref = f"origin/{base_branch}" if base_branch else "origin/HEAD"
     base = git(d, "rev-parse", base_ref).strip()
@@ -116,7 +129,8 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
         git(tmp, "apply", "--binary", str(patch))
         patch.unlink()
         git(tmp, "add", "-A")
-        git(tmp, "commit", "-q", "-m", f"{title} (Fixes #{n})\n\n{settings.loop()['signature']}.\n")
+        commit_subject = title if cross_repo else f"{title} (Fixes #{n})"
+        git(tmp, "commit", "-q", "-m", f"{commit_subject}\n\n{settings.loop()['signature']}.\n")
         if dry or not all(writes.allowed(k) for k in ("push", "pr", "label")):
             return None
 
@@ -131,14 +145,18 @@ def open_pr(repo, d, n, title, diff, body, dry=False, replace=False, branch=None
         if replace and not url:
             raise RuntimeError(f"no open pull request on {branch} to replace")
         origin = git(d, "remote", "get-url", "origin").strip()
+        hooks_dir = Path(d) / ".git" / "hooks"
+        if is_public and (hooks_dir / "pre-push").is_file():
+            git(tmp, "config", "core.hooksPath", str(hooks_dir))
         writes.push(repo, tmp, origin, branch)
         if url:
             writes.pr_body(repo, url, body)
             return url
         label = settings.loop()["label"]
         writes.label_create(repo, label, "5319e7", "Pull request written by an agent, to be reviewed")
+        pr_title = title if cross_repo else f"{title} (#{n})"
         try:
-            return writes.pr_create(repo, branch, f"{title} (#{n})", label, body, base=base_branch or None)
+            return writes.pr_create(repo, branch, pr_title, label, body, base=base_branch or None)
         except RuntimeError:
             if url := existing():          # created, the answer got lost
                 return url
@@ -158,14 +176,18 @@ def _set_issue_tag(repo, n, dry, add=(), remove=()):
 
 def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_local=False, cloud_gate=None):
     """`repos`: the repositories of this pass. `gate()`: why local work must stop now; `cloud_gate()`: cloud stop."""
-    repo, n = e["repo"], e["n"]
-    cfg = repos[repo]
-    d = settings.clone_of(repo, cfg)
+    issue_repo, n = e["repo"], e["n"]
+    code_repo = e.get("code_repo") or config.route_target(issue_repo, e.get("labels") or [])
+    cross_repo = code_repo != issue_repo
+    cfg = repos[code_repo]
+    is_public = not cfg.get("private", True)
+    cross_public = cross_repo and is_public
+    d = settings.clone_of(code_repo, cfg)
     if not cfg.get("test") and not cfg.get("tests") and Path(d).is_dir():
         guessed = settings.guess_test(d)
         if guessed:
             cfg = {**cfg, "test": guessed}
-    target_branch = settings.base_branch(repo, cfg)
+    target_branch = settings.base_branch(code_repo, cfg)
     base_ref = f"origin/{target_branch}" if target_branch else "origin/HEAD"
     test, scope = checks.test_command(cfg, e.get("files") or [])
     auto_retry = state.is_auto_retry(prev)
@@ -178,29 +200,35 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
         raw_fail = prev.get("abandon") or "; ".join(prev.get("reasons") or []) or prev.get("detail") or ""
         prev_failure = str(raw_fail).strip()[:1200]
     res, step = {**kept, "version": state.VERSION}, "ticket"
-    _set_issue_tag(repo, n, dry, add=("agent-wip",), remove=("agent-blocked",))
+    if cross_repo:
+        res["code_repo"] = code_repo
+    _set_issue_tag(issue_repo, n, dry, add=("agent-wip",), remove=("agent-blocked",))
     try:
-        t = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json", "title,body,state,createdAt"],
+        t = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", issue_repo, "--json", "title,body,state,createdAt"],
                                 check=True))
         if t.get("createdAt"):
             res["issue_created_at"] = t["createdAt"]
         if t["state"] != "OPEN":
-            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
+            _set_issue_tag(issue_repo, n, dry, remove=("agent-wip",))
             return {"status": "already_closed", "version": state.VERSION}
-        if not cfg.get("private", True) and not settings.public_issue_trusted(repo, n):
-            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
+        if not cross_repo and is_public and not settings.public_issue_trusted(issue_repo, n):
+            _set_issue_tag(issue_repo, n, dry, remove=("agent-wip",))
             return {**res, "status": "rejected",
                     "reasons": ["public repository issue not authored or labelled ready/agent-ok by owner"]}
         git(d, "fetch", "-q", "origin")
         if found := checks.generated(d, base_ref, e.get("files") or []):
-            _set_issue_tag(repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
+            _set_issue_tag(issue_repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
             return {**res, "status": "rejected", "reasons": [checks.generated_reason(found)]}
         step = "agent"
         note = ("\n  The command runs each test file on its own (`python3 -I file`): yours must exit with an error "
                 "when it fails." if test.startswith("python3 -I -c") else "")
+        if cross_public:
+            note += ("\n  PUBLIC REPOSITORY: this issue comes from a private tracker. Write code, tests, comments and "
+                     "commit messages in generic English with ZERO private account handles, emails, hostnames, local "
+                     "paths, or references to the private issue tracker.")
         graph_ctx = tools.graph_context(d, t["title"], e.get("files") or [])
         graph_block = f"\n\n# Code graph context (graphify)\n{graph_ctx}\n" if graph_ctx else ""
-        brief = BRIEF.format(repo=repo, n=n, title=t["title"], body=(t["body"] or "")[:8000], test=test, note=note) + graph_block
+        brief = BRIEF.format(repo=code_repo, n=n, title=t["title"], body=(t["body"] or "")[:8000], test=test, note=note) + graph_block
         ident, model = kept.get("agent"), kept.get("model", "?")
 
         def attempt(text, start=None, second=None):
@@ -210,7 +238,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
             try:
                 ident, model = agent.run(
                     d, test, text, start, gate,
-                    repo=repo, difficulty=e.get("difficulty", 1),
+                    repo=code_repo, difficulty=e.get("difficulty", 1),
                     skip_local=bool(skip_local or auto_retry or second is not None or res.get("abandon")),
                     base_ref=base_ref, dry=dry, cloud_gate=cloud_gate,
                 )
@@ -298,7 +326,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
             base = res.get("retested") or base
             proven = res.get("proof") if res.get("reused") else None
             if proven is None:
-                proven = checks.proof(repo, d, base, diff, test)
+                proven = checks.proof(code_repo, d, base, diff, test)
             res["proof"] = proven
             if not proven["ok"]:
                 return ["proof: " + proven["detail"] + (f"\n{proven['output'][-400:]}" if proven.get("output") else "")
@@ -312,7 +340,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 else:
                     try:
                         answer, _, res["review_model"] = triage.ask(
-                            LOCAL_REVIEW, f"# Issue {repo}#{n}: {t['title']}\n\n{(t['body'] or '')[:6000]}\n\n"
+                            LOCAL_REVIEW, f"# Issue {code_repo}#{n}: {t['title']}\n\n{(t['body'] or '')[:6000]}\n\n"
                             f"# Files beyond the estimate\n{', '.join(extra) or 'none'}\n\n# Measured proof\n{proven['detail']}"
                             f"\n\n# Diff\n{checks.ordered(diff)[:40000]}", 1500)
                     except Exception:
@@ -324,7 +352,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
             blocking, remarks = verdict(answer)
             if blocking:
                 return ["review: " + "; ".join(blocking)], True, {}
-            ui_res = tools.ui_verify(repo, d, cfg, touched)
+            ui_res = tools.ui_verify(code_repo, d, cfg, touched)
             if ui_res["ran"] and not ui_res["ok"]:
                 return [f"UI check failed: {ui_res['detail']}\n{ui_res['output'][-500:]}"], True, {}
             return [], False, {"touched": touched, "extra": extra, "remarks": remarks, "answer": answer,
@@ -346,13 +374,14 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 attempt(brief + second_brief(reasons, diff, applied), agent.patch_path(ident) if applied else None,
                         second=reasons)
                 continue
-            _set_issue_tag(repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
+            _set_issue_tag(issue_repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
             return {**res, "status": "rejected", "reasons": reasons}
         step = "pr"
         touched, extra, remarks, answer, proven = (info[k] for k in ("touched", "extra", "remarks", "answer", "proof"))
         ui_res = info.get("ui") or {}
-        stg_res = tools.staging_verify(repo, cfg, t["title"])
-        body = (f"Fixes #{n}\n\n{settings.loop()['signature']} ({model}), **to be reviewed before merging**.\n\n"
+        stg_res = tools.staging_verify(code_repo, cfg, t["title"])
+        pr_header = "" if cross_repo else f"Fixes #{n}\n\n"
+        body = (f"{pr_header}{settings.loop()['signature']} ({model}), **to be reviewed before merging**.\n\n"
                 f"- Test: `{test}`: passes\n- Proof: {proven['detail']}\n"
                 + (f"- UI check: {ui_res['detail']}\n" if ui_res.get("ran") else "")
                 + (f"- Staging check (browser-agents): {stg_res['detail']}\n" if stg_res.get("ran") else "")
@@ -365,29 +394,33 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 f"- First review{(' (' + res['review_model'] + ')') if res.get('review_model') else ''}: "
                 f"{answer.get('summary', '') if isinstance(answer, dict) else ''}\n" +
                 "".join(f"  - to check: {r}\n" for r in remarks))
+        pr_title = _public_pr_title(n, answer) if cross_public else t["title"]
         try:
-            url = open_pr(repo, d, n, t["title"], diff, body, dry, replace=bool(res.get("changes")),
-                          branch=res.get("branch") if res.get("changes") else None, base_branch=target_branch)
+            url = open_pr(code_repo, d, n, pr_title, diff, body, dry, replace=bool(res.get("changes")),
+                          branch=res.get("branch") if res.get("changes") else None, base_branch=target_branch,
+                          cross_repo=cross_repo, is_public=is_public)
         except RuntimeError as ex:
             if re.match(r"git -C \S+ apply\b", str(ex)):   # the base moved under the diff: redone next time
                 for k in ("agent", "review", "proof"):
                     res.pop(k, None)
             raise
         if url is None:          # dry run or writes off: the diff is ready on disk, nothing was sent
-            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
+            _set_issue_tag(issue_repo, n, dry, remove=("agent-wip",))
             return {**res, "status": "ready", "patch": str(agent.patch_path(ident)), "files": touched}
         res.update(status="pr", pr=url, files=touched)
-        _set_issue_tag(repo, n, dry, add=("agent-pr",), remove=("agent-wip", "agent-blocked"))
-        if merge_docs and writes.allowed("merge") and not res.get("changes") and \
+        _set_issue_tag(issue_repo, n, dry, add=("agent-pr",), remove=("agent-wip", "agent-blocked"))
+        if merge_docs and not cross_public and writes.allowed("merge") and not res.get("changes") and \
                 all(f.endswith(".md") for f in touched) and not remarks and not extra:
             try:
-                view = review.fresh(url, git(d, "ls-remote", "origin", f"refs/heads/agent/{n}-{slug(t['title'])}")
-                                    .split()[0])
-                found = review.safeguards(repo, cfg, view, diff, {"green": True, "proof": {"ok": True,
+                br_name = f"agent/{n}-{slug(pr_title)}"
+                view = review.fresh(url, git(d, "ls-remote", "origin", f"refs/heads/{br_name}").split()[0])
+                found = review.safeguards(code_repo, cfg, view, diff, {"green": True, "proof": {"ok": True,
                                           "measured": True}}, res)
                 if not any(found.values()):
-                    writes.pr_merge(repo, url, view["headRefOid"], cwd=settings.workdir())
+                    writes.pr_merge(code_repo, url, view["headRefOid"], cwd=settings.workdir())
                     res["status"] = "merged_doc"
+                    if cross_repo and writes.allowed("close"):
+                        writes.issue_close(issue_repo, n, True)
             except (RuntimeError, PermissionError, IndexError) as ex:
                 res["merge"] = f"not merged: {str(ex)[:200]}"
         return res
@@ -399,7 +432,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
         elif out["transient"] and gate and (why := gate()):
             out["unavailable"] = why
         if out.get("unavailable"):
-            _set_issue_tag(repo, n, dry, remove=("agent-wip",))
+            _set_issue_tag(issue_repo, n, dry, remove=("agent-wip",))
         else:
-            _set_issue_tag(repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
+            _set_issue_tag(issue_repo, n, dry, add=("agent-blocked",), remove=("agent-wip",))
         return out

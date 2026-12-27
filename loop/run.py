@@ -271,11 +271,17 @@ def reconcile_blocked(repos, say, dry=False):
                 state.save(key, {**rec, "status": "merged",
                                  "reconciled_at": datetime.now().isoformat(timespec="minutes")}, dry)
                 repo_k, _, num_k = key.rpartition("#")
-                if not dry and settings.loop().get("status_labels", False) and num_k.isdigit():
-                    try:
-                        writes.issue_labels(repo_k, int(num_k), remove=("agent-wip", "agent-blocked"))
-                    except Exception:
-                        pass
+                if not dry and num_k.isdigit():
+                    if settings.loop().get("status_labels", False):
+                        try:
+                            writes.issue_labels(repo_k, int(num_k), remove=("agent-wip", "agent-pr", "agent-blocked"))
+                        except Exception:
+                            pass
+                    if rec.get("code_repo") and rec["code_repo"] != repo_k and writes.allowed("close"):
+                        try:
+                            writes.issue_close(repo_k, int(num_k), True)
+                        except Exception:
+                            pass
                 retired.append(f"{key} (pr merged)")
             elif pr_st == "CLOSED":
                 state.save(key, {**rec, "status": "pr_closed",
@@ -600,11 +606,12 @@ def continuous(repos, o):
         def under_repo_cap(e):
             if rework(e):
                 return True
-            cap = settings.repo_max_open(e["repo"], repos.get(e["repo"]))
+            target = e.get("code_repo") or e["repo"]
+            cap = settings.repo_max_open(target, repos.get(target))
             if not cap:
                 return True
             try:
-                return len(review.open_prs(e["repo"])) < cap
+                return len(review.open_prs(target)) < cap
             except (RuntimeError, ValueError):
                 return False
 
@@ -615,7 +622,8 @@ def continuous(repos, o):
             print(f"{datetime.now():%H:%M} no candidate: next check in {max(1, round(wait_s / 60))} min", flush=True)
             sleep(wait_s)
             continue
-        next_entries = chain.select_fix_entries(chosen[0]["repo"], difficulty=chosen[0].get("difficulty", 1))
+        next_entries = chain.select_fix_entries(chosen[0].get("code_repo") or chosen[0]["repo"],
+                                                difficulty=chosen[0].get("difficulty", 1))
         local_busy = ("busy lock held" if busy() else "") or not_ready()
         skip_local = False
         if local_busy:

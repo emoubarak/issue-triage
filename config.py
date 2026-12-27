@@ -15,6 +15,8 @@ DEFAULTS = {
     "embeddings": {"url": "", "name": "", "api_key_env": "",
                    "prefix": "task: sentence similarity | query: ", "duplicate_threshold": 0.92},
     "close": {"repos": []},
+    # Optional hub-to-target routing: {"hub-owner/hub-repo": {"label": "owner/target-repo"}}
+    "routes": {},
     # triage and estimates: [model] above, or any command line agent here ({type = "command", command = [...]})
     "engine": {},
     "loop": {
@@ -130,6 +132,20 @@ def clone_path(repo):
         if os.path.exists(lower):
             return lower
     return expanded
+
+
+def route_target(repo, labels):
+    """Target repository ("owner/name") when `repo` maps one of `labels` in [routes], else `repo`."""
+    routes = load().get("routes") or {}
+    table = routes.get(repo) or next((v for k, v in routes.items() if k.lower() == repo.lower()), None)
+    if not isinstance(table, dict) or not labels:
+        return repo
+    lower_table = {str(k).lower(): str(v).strip() for k, v in table.items() if str(v).strip()}
+    for label in labels:
+        name = label.get("name") if isinstance(label, dict) else label
+        if name and str(name).lower() in lower_table:
+            return lower_table[str(name).lower()]
+    return repo
 
 
 def headers(section):

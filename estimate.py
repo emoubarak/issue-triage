@@ -78,16 +78,18 @@ def skip_label(ctx):
     return next((x for x in config.load()["loop"]["skip_labels"] if x in labels), "")
 
 
-def estimate(repo, result, run, ctx, out, failed):
+def estimate(repo, result, run, ctx, out, failed, code_repo=None):
     n, model = result["n"], ""
     try:
         e, _, model = ask(SYSTEM, ctx, 1200)
     except Exception as ex:
         e = {"error": str(ex)[:200], "transient": retry.transient(ex)}
         if e["transient"] and failed is not None:
-            failed.append((repo, result, run, ctx, out, None))
+            failed.append((repo, result, run, ctx, out, None, code_repo))
     e.update({"repo": repo, "n": n, "title": result["title"], "verdict": result["verdict"]["verdict"],
               "labels": issue_labels(ctx), "estimated_at": time.time(), "model": model})
+    if code_repo and code_repo != repo:
+        e["code_repo"] = code_repo
     if e.get("wrong_repo"):
         e.update({"agent_ready": False, "reason": "wrong repository"})
         if "wrong-repo" not in {x.lower() for x in e.get("labels") or []}:
@@ -123,6 +125,13 @@ def main(argv=None):
             if '"agent_ready": true' in line:
                 e = json.loads(line)
                 ready.add(f"{e['repo']}#{e['n']}")
+    tools_cache = {}
+
+    def tools_for(target_repo):
+        if target_repo not in tools_cache:
+            tools_cache[target_repo] = repo_tools(config.clone_path(target_repo), _base_ref(target_repo))
+        return tools_cache[target_repo]
+
     append_mode = bool(o.only or o.repo)
     # --only / --repo append so per-repo streaming does not erase earlier repos of the same day
     with open(runs / (o.out or f"effort-{o.day}.jsonl"), "a" if append_mode else "w") as out:
@@ -130,7 +139,6 @@ def main(argv=None):
             repo = run.name[len(o.day) + 1:].replace("_", "/", 1)
             if o.repo and repo != o.repo:
                 continue
-            tests, cfg = repo_tools(config.clone_path(repo), _base_ref(repo))
             for path in sorted(run.glob("[0-9]*.json")):
                 if path.name.count(".") > 1:
                     continue
@@ -159,7 +167,9 @@ def main(argv=None):
                                 out.flush()
                             continue
                 dossier = (run / f"{result['n']}.dossier.md").read_text()
-                estimate(repo, result, run, context(dossier, result, tests, cfg), out, failed)
+                code_repo = result.get("code_repo") or config.route_target(repo, issue_labels(dossier))
+                tests, cfg = tools_for(code_repo)
+                estimate(repo, result, run, context(dossier, result, tests, cfg), out, failed, code_repo=code_repo)
         # second pass on transient errors: the last line of an issue wins
         if failed and retry.services_ready(300):
             print(f"second pass: {len(failed)} issue(s) with a transient error", flush=True)

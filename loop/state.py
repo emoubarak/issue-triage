@@ -193,7 +193,7 @@ def is_eligible_estimate(e, repo=None):
         return False
     if e.get("agent_ready"):
         return True
-    target_repo = repo or e.get("repo")
+    target_repo = e.get("code_repo") or repo or e.get("repo")
     return (
         int(e.get("difficulty") or 9) <= 4
         and not (e.get("blockers") or [])
@@ -214,14 +214,15 @@ def candidates(state, repos, counts=None, names=None):
         if skip_labeled(e):
             counts["skipped label"] = counts.get("skipped label", 0) + 1
             continue
-        if not is_eligible_estimate(e, repo):
+        code_repo = e.get("code_repo") or config.route_target(repo, e.get("labels") or [])
+        if not is_eligible_estimate(e, code_repo):
             continue
         prev = state.get(f"{repo}#{n}")
-        why = ("hidden" if settings.hidden(repo) else
-               "outside the loop" if settings.excluded(repo) else
-               "repository not listed or not private" if repo not in repos else
+        why = ("hidden" if settings.hidden(repo) or settings.hidden(code_repo) else
+               "outside the loop" if settings.excluded(repo) or settings.excluded(code_repo) else
+               "repository not listed or not private" if repo not in repos or code_repo not in repos else
                None if to_try(prev) else f"already judged ({prev.get('status')})")
-        if not why and settings.ready_only(repo, repos.get(repo)):
+        if not why and settings.ready_only(code_repo, repos.get(code_repo)):
             labels = {str(x).lower() for x in (e.get("labels") or [])}
             live_ready = _live_ready_numbers(repo) if "ready" not in labels else None
             if "ready" not in labels and (live_ready is None or int(n) not in live_ready):
@@ -233,13 +234,15 @@ def candidates(state, repos, counts=None, names=None):
             if names is not None:
                 names.setdefault(why, []).append(f"{repo}#{n}")
             continue
-        out.append(e)
+        item = {**e, "code_repo": code_repo} if code_repo != repo else e
+        out.append(item)
     counts["candidates"] = len(out)
 
     def rank(e):
         prev = state.get(f"{e['repo']}#{e['n']}") or {}
         auto = is_auto_retry(prev)
-        return (auto, prev.get("status") != "rejected" or auto, not repos[e["repo"]].get("test"), e.get("difficulty", 9),
+        target = e.get("code_repo") or e["repo"]
+        return (auto, prev.get("status") != "rejected" or auto, not repos[target].get("test"), e.get("difficulty", 9),
                 e["repo"], e["n"])
     out.sort(key=rank)
     return out
