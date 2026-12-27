@@ -251,10 +251,80 @@ def summary_line(key, title, r):
     return line
 
 
+def reconcile_blocked(repos, say, dry=False):
+    """Automatically retire blocked tickets whose repo is archived/read-only or whose GitHub issue is already closed."""
+    everything = state.load()
+    by_repo = {}
+    retired = []
+    for key, rec in everything.items():
+        if not isinstance(rec, dict) or rec.get("status") not in ("rejected", "abandoned", "error") or "#" not in key:
+            continue
+        detail = str(rec.get("detail") or "").lower()
+        if rec.get("status") == "error" and "archived" in detail and "read-only" in detail:
+            state.save(key, {**rec, "status": "archived_repo",
+                             "retired_at": datetime.now().isoformat(timespec="minutes")}, dry)
+            retired.append(f"{key} (archived repo)")
+            continue
+        repo, _, num = key.rpartition("#")
+        if repo in repos and num.isdigit():
+            by_repo.setdefault(repo, []).append((key, int(num), rec))
+    for repo, items in by_repo.items():
+        try:
+            raw = retry.sh(["gh", "issue", "list", "--repo", repo, "--state", "open",
+                            "--limit", "200", "--json", "number"], check=True)
+            open_nums = {int(x["number"]) for x in json.loads(raw or "[]") if "number" in x}
+        except (RuntimeError, ValueError, OSError):
+            continue
+        truncated = len(open_nums) >= 200
+        for key, num, rec in items:
+            if num in open_nums:
+                continue
+            if truncated:
+                try:
+                    info = json.loads(retry.sh(["gh", "issue", "view", str(num), "--repo", repo, "--json", "state"],
+                                               check=True) or "{}")
+                    if info.get("state") == "OPEN":
+                        continue
+                except (RuntimeError, ValueError, OSError):
+                    continue
+            state.save(key, {**rec, "status": "already_closed",
+                             "retired_at": datetime.now().isoformat(timespec="minutes")}, dry)
+            if not dry and settings.loop().get("status_labels", False):
+                try:
+                    writes.issue_labels(repo, num, remove=("agent-blocked", "agent-wip"))
+                except Exception:
+                    pass
+            retired.append(f"{key} (closed)")
+    if retired:
+        say(f"- blocked reconciled: {', '.join(retired)}")
+    return retired
+
+
+def _escalate_blocked(repo, n, r, dry):
+    """After exhausting automatic retry cycles, tag needs-human and post one concise handoff comment."""
+    r["escalated"] = True
+    if dry:
+        return
+    if settings.loop().get("status_labels", False):
+        try:
+            writes.issue_labels(repo, n, add=("needs-human", "agent-blocked"), remove=("agent-wip",))
+        except Exception:
+            pass
+    if writes.allowed("comment"):
+        reason = str((r.get("reasons") or [r.get("detail") or r.get("abandon") or "no detail"])[0]).strip()[:500]
+        body = (f"The automated fix loop exhausted its automatic retries ({r.get('auto_retries', 0)} cycles) "
+                f"and is handing this issue over (`needs-human`).\n\nLast failure: {reason}")
+        try:
+            writes.issue_comment(repo, n, body)
+        except Exception:
+            pass
+
+
 def handle(repos, e, o, report, continuous, skip_local=False):
     """One ticket, recorded. Returns (record, previous record)."""
     key = f"{e['repo']}#{e['n']}"
     prev = state.load().get(key)
+    was_auto_retry = state.is_auto_retry(prev)
     began, checked = time.time(), [0.0, ""]
 
     def gate():
@@ -268,7 +338,18 @@ def handle(repos, e, o, report, continuous, skip_local=False):
     r["when"] = datetime.now().isoformat(timespec="minutes")
     r.pop("new_run", None)
     if r["status"] == "error":
-        error_schedule(r, prev, date.today().isoformat(), continuous)
+        detail_low = str(r.get("detail") or "").lower()
+        if "archived" in detail_low and "read-only" in detail_low:
+            r["status"] = "archived_repo"
+        else:
+            error_schedule(r, prev, date.today().isoformat(), continuous)
+    if was_auto_retry and r["status"] in ("rejected", "abandoned", "error"):
+        cycles = int((prev or {}).get("auto_retries") or 0) + 1
+        r["auto_retries"] = cycles
+        max_cycles = int(settings.loop().get("retry_max_cycles") or 0)
+        exhausted_err = r["status"] != "error" or int(r.get("days") or 1) >= int(settings.loop().get("error_days") or 3)
+        if max_cycles > 0 and cycles >= max_cycles and exhausted_err and not (prev or {}).get("escalated"):
+            _escalate_blocked(e["repo"], e["n"], r, o.dry)
     state.save(key, r, o.dry)
     report.say(summary_line(key, e["title"], r))
     return r, prev
@@ -392,6 +473,10 @@ def continuous(repos, o):
                 close_done(repos, report.say, o.dry)
             except Exception as ex:      # noqa: BLE001
                 print(f"closing pass failed: {ex!r}", flush=True)
+            try:
+                reconcile_blocked(repos, report.say, o.dry)
+            except Exception as ex:      # noqa: BLE001
+                print(f"blocked reconciliation failed: {ex!r}", flush=True)
             last_close = time.time()
         opened = open_count(repos)
         if opened is None:

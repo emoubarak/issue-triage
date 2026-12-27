@@ -75,6 +75,8 @@ max_code_lines = 400           # larger diffs are refused
 max_doc_lines = 100            # documentation tickets estimated above this are left out
 max_merge_lines = 200          # larger changes need the second reviewer
 error_days = 3
+retry_cooldown_hours = 24      # cooldown before auto-retrying rejected/abandoned/failed tickets (doubles per cycle)
+retry_max_cycles = 3           # max automatic retry cycles before escalating to needs-human (0 = manual retry only)
 clone_root = ""                # where discovery clones (default: [clones] root)
 workdir = ""                   # throwaway clones (default: next to the runs)
 # sensitive = "..."            # regex of file names the first reviewer cannot merge alone (default in config.py)

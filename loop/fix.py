@@ -164,10 +164,15 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
     target_branch = settings.base_branch(repo, cfg)
     base_ref = f"origin/{target_branch}" if target_branch else "origin/HEAD"
     test, scope = checks.test_command(cfg, e.get("files") or [])
+    auto_retry = state.is_auto_retry(prev)
     old = bool(prev) and prev.get("status") == "rejected"      # an older version of the rules: from scratch
-    kept = {} if old else {k: prev[k] for k in (*CARRIED, *EVIDENCE) if prev and k in prev}
-    if prev and prev.get("status") == "abandoned":             # dropped by the reviewer: all redone on the new base
+    kept = {} if (old or auto_retry) else {k: prev[k] for k in (*CARRIED, *EVIDENCE) if prev and k in prev}
+    if prev and prev.get("status") == "abandoned" and not auto_retry:  # dropped by the reviewer: all redone on the new base
         kept = {k: prev[k] for k in ("abandons", "abandon") if k in prev}
+    prev_failure = ""
+    if auto_retry and prev:
+        raw_fail = prev.get("abandon") or "; ".join(prev.get("reasons") or []) or prev.get("detail") or ""
+        prev_failure = str(raw_fail).strip()[:1200]
     res, step = {**kept, "version": state.VERSION}, "ticket"
     _set_issue_tag(repo, n, dry, add=("agent-wip",), remove=("agent-blocked",))
     try:
@@ -200,7 +205,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 ident, model = agent.run(
                     d, test, text, start, gate,
                     repo=repo, difficulty=e.get("difficulty", 1),
-                    skip_local=bool(skip_local or second is not None or res.get("abandon")),
+                    skip_local=bool(skip_local or auto_retry or second is not None or res.get("abandon")),
                     base_ref=base_ref, dry=dry,
                 )
             except agent.Unavailable:
@@ -238,6 +243,9 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 res.pop(k, None)
             if res.get("abandon"):
                 attempt(brief + second_brief(["final review of the previous pull request, closed: " + res["abandon"]],
+                                             "", False))
+            elif prev_failure:
+                attempt(brief + second_brief(["previous automatic attempt failed, start fresh on the latest base: " + prev_failure],
                                              "", False))
             else:
                 attempt(brief)

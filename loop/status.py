@@ -70,10 +70,15 @@ def collect(asked=()):
             repo_k, _, num_k = k.rpartition("#")
             if repo_k.lower() in active:
                 reason = (v.get("reasons") or [v.get("detail") or v.get("abandon") or ""])[0]
+                nxt_ts = state.next_retry_at(v)
                 blocked.append({
                     "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
                     "status": st, "reason": str(reason).replace("\n", " ")[:180],
                     "when": v.get("when") or "", "url": f"https://github.com/{repo_k}/issues/{num_k}",
+                    "auto_retries": int(v.get("auto_retries") or 0),
+                    "retry_max": int(settings.loop().get("retry_max_cycles") or 0),
+                    "next_retry": datetime.fromtimestamp(nxt_ts).isoformat(timespec="minutes") if nxt_ts else None,
+                    "escalated": bool(v.get("escalated")),
                 })
         elif st == "merged":
             merged_total += 1

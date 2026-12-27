@@ -1,4 +1,5 @@
 """One record per ticket in <runs_dir>/loop-state.json, and the choice of the next tickets."""
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -30,7 +31,7 @@ def _live_ready_numbers(repo):
         return None
 
 VERSION = 1                 # raise it to give every rejected ticket one more try (new model, new rules)
-DONE = {"pr", "merged_doc", "merged", "already_closed", "pr_closed", "needs_go", "closed_triage"}
+DONE = {"pr", "merged_doc", "merged", "already_closed", "pr_closed", "needs_go", "closed_triage", "archived_repo"}
 
 CODE = re.compile(r"\.(py|pyw|js|mjs|cjs|ts|tsx|jsx|sh|bash|rb|go|rs|php|java|kt|c|h|cc|cpp|swift|lua|pl|sql|toml|ya?ml"
                   r"|astro|vue|svelte|css|scss)$", re.I)
@@ -114,9 +115,45 @@ def to_rework(prev):
         prev.get("status") in ("changes", "error")
 
 
+def next_retry_at(prev):
+    """Timestamp of the next automatic retry for a terminally blocked ticket, or None when not eligible."""
+    if not prev or not isinstance(prev, dict):
+        return None
+    status = prev.get("status")
+    cfg = settings.loop()
+    max_cycles = int(cfg.get("retry_max_cycles") or 0)
+    cooldown_h = float(cfg.get("retry_cooldown_hours") or 0)
+    if max_cycles <= 0 or cooldown_h <= 0:
+        return None
+    is_terminal = (
+        status == "rejected"
+        or (status == "abandoned" and bool(prev.get("abandon_final")))
+        or (status == "error" and int(prev.get("days") or 1) >= int(cfg.get("error_days") or 3))
+    )
+    if not is_terminal:
+        return None
+    cycles = int(prev.get("auto_retries") or 0)
+    if cycles >= max_cycles or prev.get("escalated"):
+        return None
+    raw_when = prev.get("when") or prev.get("abandoned_at") or ""
+    if not raw_when:
+        return None
+    try:
+        when_ts = datetime.fromisoformat(str(raw_when)).timestamp()
+    except ValueError:
+        return None
+    return when_ts + cooldown_h * 3600 * (2 ** cycles)
+
+
+def is_auto_retry(prev, now=None):
+    """True when a terminally blocked ticket has passed its cooldown and is due for an automatic retry."""
+    nxt = next_retry_at(prev)
+    return nxt is not None and nxt <= (time.time() if now is None else now)
+
+
 def to_try(prev):
     """Never tried, an error that is not a verdict (up to error_days days), rejected by an earlier version of the rules,
-    changes asked once, or a pull request dropped by the reviewer once."""
+    changes asked once, a pull request dropped by the reviewer once, or a blocked ticket past its auto-retry cooldown."""
     if not prev:
         return True
     status = prev.get("status")
@@ -125,10 +162,14 @@ def to_try(prev):
     if status == "changes":
         return not prev.get("chances")
     if status == "abandoned":
-        return not prev.get("abandon_final")
+        return not prev.get("abandon_final") or is_auto_retry(prev)
     if status == "error":
-        return prev.get("days", 1) < settings.loop()["error_days"] and float(prev.get("after") or 0) <= time.time()
-    return status == "rejected" and prev.get("version", VERSION) < VERSION
+        if prev.get("days", 1) < settings.loop()["error_days"] and float(prev.get("after") or 0) <= time.time():
+            return True
+        return is_auto_retry(prev)
+    if status == "rejected":
+        return prev.get("version", VERSION) < VERSION or is_auto_retry(prev)
+    return False
 
 
 def candidates(state, repos, counts=None, names=None):
@@ -171,7 +212,8 @@ def candidates(state, repos, counts=None, names=None):
 
     def rank(e):
         prev = state.get(f"{e['repo']}#{e['n']}") or {}
-        return (prev.get("status") != "rejected", not repos[e["repo"]].get("test"), e.get("difficulty", 9),
+        auto = is_auto_retry(prev)
+        return (auto, prev.get("status") != "rejected" or auto, not repos[e["repo"]].get("test"), e.get("difficulty", 9),
                 e["repo"], e["n"])
     out.sort(key=rank)
     return out

@@ -123,6 +123,7 @@ def issue_labels(repo, number, add=(), remove=()):
         "agent-wip": ("1d76db", "Agent loop is currently working on this issue"),
         "agent-pr": ("5319e7", "Pull request opened by the agent loop"),
         "agent-blocked": ("d93f0b", "Agent loop failed or abandoned after retries"),
+        "needs-human": ("e99695", "Agent loop exhausted automatic retries; human review needed"),
         "wrong-repo": ("fbca04", "Code referenced by this issue lives in another repository"),
     }
     for name in add:

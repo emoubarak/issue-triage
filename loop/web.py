@@ -80,7 +80,8 @@ def _demo_data():
             "blocked": [
                 {"key": "demo/mobile-app#29", "repo": "demo/mobile-app", "n": 29, "status": "rejected",
                  "reason": "proof: new test passes on base commit without the fix", "when": now,
-                 "url": "https://github.com/demo/mobile-app/issues/29"},
+                 "url": "https://github.com/demo/mobile-app/issues/29",
+                 "auto_retries": 0, "retry_max": 3, "next_retry": now, "escalated": False},
             ],
             "pr_reviews": {},
             "week": {"rejected": 1, "merged": 4},

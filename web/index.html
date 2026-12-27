@@ -218,14 +218,28 @@ function paintActivity(L, PRS) {
     </div>`).join("")}</div>` : "";
 
   const blk = L.blocked || [];
+  const blkBadge = b => {
+    if (b.next_retry) {
+      const due = new Date(b.next_retry).getTime() <= Date.now();
+      const step = `${(b.auto_retries || 0) + 1}/${b.retry_max || 3}`;
+      return due
+        ? `<span class="pill acc" title="Scheduled for automatic retry on the next pass">Auto-retry ${step} · queued</span>`
+        : `<span class="pill" title="Automatic retry after cooldown">Auto-retry ${step} · ${fmtWhen(b.next_retry)}</span>`;
+    }
+    if (b.escalated || (b.retry_max && (b.auto_retries || 0) >= b.retry_max)) {
+      return `<span class="pill warn" title="Automatic retries exhausted; needs human review">Needs human</span>`;
+    }
+    return "";
+  };
   const blkHtml = `<div class="box"><h2>Blocked / Failed <span class="pill ${blk.length?'bad':''}">${blk.length}</span></h2>${
     blk.length ? blk.map(b => `<div class="item">
       <div class="row-sp">
         <div class="row">
           <span class="pill bad">${esc(b.status)}</span>
           <a href="${esc(b.url)}" target="_blank" rel="noopener"><strong>${esc(b.key)}</strong></a>
+          ${blkBadge(b)}
         </div>
-        <button class="btn" data-retry="${esc(b.key)}">Retry</button>
+        <button class="btn" data-retry="${esc(b.key)}">Retry now</button>
       </div>
       <p class="muted" style="margin:6px 0 0">${esc(b.reason || "No detail")}</p>
     </div>`).join("") : `<p class="muted">No blocked tickets.</p>`
