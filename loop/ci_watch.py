@@ -31,7 +31,7 @@ def _latest_workflows(repo, branch):
     """Return {workflowName: run_dict} for the latest completed push run of each workflow on `branch`."""
     try:
         raw = retry.sh([
-            "gh", "run", "list", "--repo", repo, "--branch", branch, "--event", "push",
+            "gh", "run", "list", "--repo", repo, "--branch", branch, "--event=push",
             "--limit", "20", "--json", "databaseId,workflowName,status,conclusion,headSha,url,createdAt",
         ], check=True)
         runs = json.loads(raw or "[]")
