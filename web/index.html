@@ -186,6 +186,11 @@ function paint() {
 }
 
 function paintActivity(L, PRS) {
+  const fmtWhen = s => {
+    if (!s) return "";
+    const d = new Date(s);
+    return isNaN(d) ? esc(s) : d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  };
   const prsHtml = PRS.length ? PRS.map(p => {
     const rev = p.review;
     const revPill = rev && rev.verdict ? `<span class="pill ${rev.verdict==='merge'?'ok':rev.verdict==='abandon'?'bad':'warn'}">${esc(rev.verdict)}</span>` : "";
@@ -245,11 +250,6 @@ function paintActivity(L, PRS) {
     </div>`).join("") : `<p class="muted">No blocked tickets.</p>`
   }</div>`;
 
-  const fmtWhen = s => {
-    if (!s) return "";
-    const d = new Date(s);
-    return isNaN(d) ? esc(s) : d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-  };
   const merged = L.recent_merged || [];
   const mergedRow = m => `<div class="item" style="padding:10px 14px">
       <div class="row-sp">
