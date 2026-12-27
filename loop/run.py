@@ -302,6 +302,36 @@ def write_summary(text):
             pass
 
 
+def _alert_and_repair(reason, dry=False):
+    """Send a Telegram alert and optionally launch the configured headless repair command on anomaly."""
+    if dry:
+        return
+    report_path = config.runs_dir() / f"loop-{date.today()}.md"
+    msg = f"[issue-triage] Loop anomaly: {reason}\nLog: {report_path}"
+    try:
+        from loop import external
+        external._notify_telegram(msg)
+    except Exception:
+        pass
+    cmd = settings.loop().get("repair_command") or []
+    if isinstance(cmd, str):
+        cmd = [cmd]
+    if cmd:
+        argv = [os.path.expanduser(str(x)) for x in cmd]
+        prompt = (f"The automated issue-triage fix loop stopped due to an anomaly: {reason}.\n"
+                  f"Inspect {report_path} and recent attempt reports under {config.runs_dir() / 'attempts'}, "
+                  f"fix the root cause in {Path(__file__).resolve().parent.parent}, run unit tests, commit & push, "
+                  f"remove {config.runs_dir() / 'loop-stopped.json'} if safe, and restart the loop service.")
+        try:
+            subprocess.Popen(
+                [*argv, str(Path(__file__).resolve().parent.parent), prompt, "Repair: issue-triage loop"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            pass
+
+
 def continuous(repos, o):
     """Exit 0: nothing to do, ceiling reached, time up, rejections. 1: real failure (3 persistent errors), then no run
     for six hours."""
@@ -315,7 +345,7 @@ def continuous(repos, o):
     report = Report(f"continuous until {datetime.fromtimestamp(end):%H:%M}, ceiling {o.max_open} open")
     counts = {}
     last_entry, last_review, last_close = 0.0, None, 0.0
-    transient_row, persistent, told_ceiling, code = 0, 0, False, 0
+    transient_row, persistent, rapid_empty, told_ceiling, code = 0, 0, 0, False, 0
 
     def left():
         return max(0.0, end - time.time())
@@ -424,6 +454,17 @@ def continuous(repos, o):
         if r.get("unavailable"):
             sleep(max(o.gap, 60))
             continue
+        if r["status"] == "rejected" and (r.get("reasons") == ["no change"]) and float(r.get("duration_min") or 99) < 2.0:
+            rapid_empty += 1
+            if rapid_empty >= 3:
+                reason = "3 consecutive rapid no-change rejections (< 2 min)"
+                report.say(f"- {datetime.now():%H:%M} stopped: {reason}, alerting & auto-repairing")
+                stop_file.write_text(json.dumps({"until": time.time() + PAUSE_AFTER_FAILURE, "reason": reason}))
+                _alert_and_repair(reason, dry=o.dry)
+                code = 1
+                break
+        else:
+            rapid_empty = 0
         if r["status"] == "error" and r.get("transient"):
             transient_row += 1
             if transient_row >= 3 and not retry.services_ready(min(600, left())):
@@ -436,9 +477,11 @@ def continuous(repos, o):
             if r["status"] == "error":
                 persistent += 1
                 if persistent >= 3:
+                    reason = "3 persistent errors in one run"
                     report.say(f"- {datetime.now():%H:%M} stopped: 3 persistent errors, to be read")
                     stop_file.write_text(json.dumps({"until": time.time() + PAUSE_AFTER_FAILURE,
-                                                     "reason": "3 persistent errors in one run"}))
+                                                     "reason": reason}))
+                    _alert_and_repair(reason, dry=o.dry)
                     code = 1
                     break
         sleep(o.gap)
