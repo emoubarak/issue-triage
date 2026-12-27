@@ -39,10 +39,10 @@ def patch_path(ident):
 
 
 def run(d, test, prompt, start=None, gate=None, repo=None, difficulty=1, skip_local=False, base_ref="origin/HEAD",
-        dry=False):
+        dry=False, cloud_gate=None):
     """One attempt: (identifier, model name). `start`: diff of an earlier attempt, applied first and part of the new
-    diff. `gate` is called while waiting and returns why the run must be cut. Tries entries in the configured fix
-    chain in order, falling back automatically on usage limits or unavailability."""
+    diff. `gate` stops local attempts (GPU/model busy or paused); `cloud_gate` stops cloud fallbacks (paused only).
+    Tries entries in the configured fix chain in order, falling back automatically on usage limits or unavailability."""
     fix = settings.loop()["fix"]
     entries = chain.select_fix_entries(repo, difficulty=difficulty, skip_local=skip_local)
     if not entries:
@@ -62,7 +62,7 @@ def run(d, test, prompt, start=None, gate=None, repo=None, difficulty=1, skip_lo
                 else:
                     _command(fix, d, test, prompt, start, out, gate, base_ref=base_ref)
             else:
-                _command_entry(fix, entry, d, test, prompt, start, out, gate, base_ref=base_ref)
+                _command_entry(fix, entry, d, test, prompt, start, out, cloud_gate, base_ref=base_ref)
                 chain.record_frontier(dry=dry)
         except Unavailable as ex:
             shutil.rmtree(out, ignore_errors=True)

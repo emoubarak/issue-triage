@@ -368,15 +368,20 @@ def handle(repos, e, o, report, continuous, skip_local=False):
     key = f"{e['repo']}#{e['n']}"
     prev = state.load().get(key)
     was_auto_retry = state.is_auto_retry(prev)
-    began, checked = time.time(), [0.0, ""]
+    began, checked, checked_cloud = time.time(), [0.0, ""], [0.0, ""]
 
     def gate():
         if time.time() - checked[0] > 5:
-            checked[:] = [time.time(), paused() if skip_local else cut_reason()]
+            checked[:] = [time.time(), cut_reason()]
         return checked[1]
 
+    def cloud_gate():
+        if time.time() - checked_cloud[0] > 5:
+            checked_cloud[:] = [time.time(), paused()]
+        return checked_cloud[1]
+
     r = fix.ticket(repos, e, o.dry, prev if prev and prev.get("status") in TRIED_AGAIN else None,
-                   merge_docs=not continuous, gate=gate, skip_local=skip_local)
+                   merge_docs=not continuous, gate=gate, skip_local=skip_local, cloud_gate=cloud_gate)
     r["duration_min"] = round((time.time() - began) / 60, 1)
     r["when"] = datetime.now().isoformat(timespec="minutes")
     r.pop("new_run", None)

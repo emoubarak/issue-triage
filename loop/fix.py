@@ -156,8 +156,8 @@ def _set_issue_tag(repo, n, dry, add=(), remove=()):
         pass
 
 
-def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_local=False):
-    """`repos`: the repositories of this pass. `gate()`: why the work must stop now, or ""."""
+def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_local=False, cloud_gate=None):
+    """`repos`: the repositories of this pass. `gate()`: why local work must stop now; `cloud_gate()`: cloud stop."""
     repo, n = e["repo"], e["n"]
     cfg = repos[repo]
     d = settings.clone_of(repo, cfg)
@@ -212,7 +212,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                     d, test, text, start, gate,
                     repo=repo, difficulty=e.get("difficulty", 1),
                     skip_local=bool(skip_local or auto_retry or second is not None or res.get("abandon")),
-                    base_ref=base_ref, dry=dry,
+                    base_ref=base_ref, dry=dry, cloud_gate=cloud_gate,
                 )
             except agent.Unavailable:
                 raise

@@ -113,6 +113,48 @@ class BusyLockCloudFallbackTest(unittest.TestCase):
                 finally:
                     config.load.cache_clear()
 
+    def test_mid_run_local_cut_falls_back_to_cloud_with_cloud_gate_only(self):
+        import os
+        from unittest import mock
+        import config
+        from loop import agent
+
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = Path(folder)
+            cfg = tmp / "config.toml"
+            cfg.write_text(
+                '[output]\nruns_dir = "runs"\n'
+                '[loop]\nfix_chain = "local:local-model, opencode-go/deepseek-v4.1-flash"\n'
+                'frontier_daily_limit = 0\n'
+                '[loop.fix]\ntype = "runner"\ncommand = ["true"]\n'
+            )
+            calls = []
+
+            def fake_runner(fix, d, test, prompt, start, out, gate, base_ref="origin/HEAD"):
+                calls.append(("local", gate() if gate else ""))
+                raise agent.Unavailable("another client is using the local model")
+
+            def fake_cloud(fix, entry, d, test, prompt, start, out, gate, base_ref="origin/HEAD"):
+                calls.append(("cloud", gate() if gate else ""))
+                (out / "report.json").write_text(json.dumps({"model": entry["raw"], "status": "done"}))
+                (out / "diff.patch").write_text("")
+
+            with mock.patch.dict(os.environ, {"ISSUE_TRIAGE_CONFIG": str(cfg), "ISSUE_TRIAGE_HOME": str(tmp)}):
+                config.load.cache_clear()
+                try:
+                    with mock.patch.object(agent, "_runner", side_effect=fake_runner), \
+                         mock.patch.object(agent, "_command_entry", side_effect=fake_cloud):
+                        _, model = agent.run(
+                            str(tmp), "true", "p",
+                            gate=lambda: "another client is using the local model",
+                            cloud_gate=lambda: "",
+                            repo="acme/shop", difficulty=1, dry=True,
+                        )
+                    self.assertEqual(model, "opencode-go/deepseek-v4.1-flash")
+                    self.assertEqual(calls, [("local", "another client is using the local model"), ("cloud", "")])
+                finally:
+                    config.load.cache_clear()
+
 
 class IncrementalPipelineTest(unittest.TestCase):
     def test_second_run_skips_unchanged_and_reacts_to_commit_or_full(self):
