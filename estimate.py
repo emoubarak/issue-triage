@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import retry  # noqa: E402
+from loop import settings  # noqa: E402
 from triage import ask, sh  # noqa: E402
 
 SYSTEM = """You estimate the work left on a GitHub issue, to decide whether it can be given to a coding agent
@@ -37,13 +38,18 @@ or refactoring solvable by a frontier coding model, 5 = design, hardware, extern
 "instructions": "if agent_ready, the precise task to give the agent; otherwise empty"}"""
 
 
-def repo_tools(d):
-    """(test files, root configuration files) read from origin/HEAD of the clone `d`."""
+def _base_ref(repo):
+    branch = settings.base_branch(repo)
+    return f"origin/{branch}" if branch else "origin/HEAD"
+
+
+def repo_tools(d, base_ref="origin/HEAD"):
+    """(test files, root configuration files) read from `base_ref` of the clone `d`."""
     if not d or not Path(d).is_dir():
         return [], []
-    tests = [f for f in sh(["git", "ls-tree", "-r", "--name-only", "origin/HEAD"], d).splitlines()
+    tests = [f for f in sh(["git", "ls-tree", "-r", "--name-only", base_ref], d).splitlines()
              if "test" in f.lower()][:60]
-    cfg = [f for f in sh(["git", "ls-tree", "--name-only", "origin/HEAD"], d).splitlines()
+    cfg = [f for f in sh(["git", "ls-tree", "--name-only", base_ref], d).splitlines()
            if f in ("package.json", "pyproject.toml", "Makefile", "pytest.ini", "Cargo.toml")]
     return tests, cfg
 
@@ -117,7 +123,7 @@ def main(argv=None):
     with open(runs / (o.out or f"effort-{o.day}.jsonl"), "a" if o.only else "w") as out:
         for run in sorted(p for p in runs.glob(f"{o.day}-*") if p.is_dir()):
             repo = run.name[len(o.day) + 1:].replace("_", "/", 1)
-            tests, cfg = repo_tools(config.clone_path(repo))
+            tests, cfg = repo_tools(config.clone_path(repo), _base_ref(repo))
             for path in sorted(run.glob("[0-9]*.json")):
                 if path.name.count(".") > 1:
                     continue

@@ -72,7 +72,13 @@ def gh_json(cmd):
     return json.loads(sh(cmd, check=True))
 
 
-def build_dossier(repo, d, n):
+def _base_ref(repo):
+    from loop import settings
+    branch = settings.base_branch(repo)
+    return f"origin/{branch}" if branch else "origin/HEAD"
+
+
+def build_dossier(repo, d, n, base_ref="origin/HEAD"):
     """(issue, related commit hashes, dossier text). Hashes of indirect commits end with "*"."""
     t = gh_json(["gh", "issue", "view", str(n), "--repo", repo, "--json",
                  "number,title,body,comments,createdAt,updatedAt,labels"])
@@ -83,7 +89,7 @@ def build_dossier(repo, d, n):
     neighbours = similar.dossier_section(repo, n, t["title"], t["body"] or "")
     if neighbours:
         parts.append(neighbours)   # before the commits: truncation at MAX_DOSSIER then cuts diffs, not this list
-    shas = sh(["git", "log", "origin/HEAD", "--format=%h", "-E", f"--grep=#{n}\\b"], d).split()
+    shas = sh(["git", "log", base_ref, "--format=%h", "-E", f"--grep=#{n}\\b"], d).split()
 
     def show(sha):
         text = sh(["git", "show", "--stat", "-p", "--format=commit %h %ad%n%B", "--date=short", sha], d)
@@ -94,7 +100,7 @@ def build_dossier(repo, d, n):
     text = (t["body"] or "") + "\n".join(c["body"] for c in t["comments"])
     idents = set(re.findall(r"`([A-Za-z_][\w./:-]{3,60})`", text))
     lines = []
-    files = sh(["git", "ls-tree", "-r", "--name-only", "origin/HEAD"], d).splitlines()
+    files = sh(["git", "ls-tree", "-r", "--name-only", base_ref], d).splitlines()
     for i in sorted(idents)[:25]:
         if "/" in i or re.search(r"\.[a-z]{1,5}$", i):  # looks like a path: search the tree, not the contents
             name = i.lstrip("./~")
@@ -102,15 +108,15 @@ def build_dossier(repo, d, n):
             if found:
                 lines.append(f"- `{i}`: FILE PRESENT in the repository ({', '.join(found[:3])})")
                 continue
-        hits = sh(["git", "grep", "-n", "-F", i, "origin/HEAD"], d).splitlines()
-        hits = [h.split(":", 1)[1] if h.startswith("origin/HEAD:") else h for h in hits]
+        hits = sh(["git", "grep", "-n", "-F", i, base_ref], d).splitlines()
+        hits = [h.split(":", 1)[1] if h.startswith(base_ref + ":") else h for h in hits]
         lines.append(f"- `{i}`: {len(hits)} occurrence(s)" + "".join(f"\n    {h[:200]}" for h in hits[:4]))
     if lines:
-        parts.append("## Identifiers named in the issue, in the current code (origin/HEAD)\n" + "\n".join(lines))
+        parts.append(f"## Identifiers named in the issue, in the current code ({base_ref})\n" + "\n".join(lines))
     # Indirect fixes: commits made after the issue that do not cite its number but touch the identifiers it names.
     count = {}
     for i in sorted(idents)[:15]:
-        for s in sh(["git", "log", "origin/HEAD", f"--since={t['createdAt']}", "--format=%h", "-S", i], d).split()[:5]:
+        for s in sh(["git", "log", base_ref, f"--since={t['createdAt']}", "--format=%h", "-S", i], d).split()[:5]:
             if s not in shas:
                 count[s] = count.get(s, 0) + 1
     indirect = sorted(count, key=lambda s: -count[s])[:4]
@@ -184,9 +190,9 @@ def ask(system, content, max_tokens=1500):
     return read_json(choice["message"]["content"]), answer.get("usage", {}), answer.get("model")
 
 
-def triage_issue(repo, d, n, out):
+def triage_issue(repo, d, n, out, base_ref="origin/HEAD"):
     t0 = time.time()
-    t, shas, text = build_dossier(repo, d, n)
+    t, shas, text = build_dossier(repo, d, n, base_ref=base_ref)
     (out / f"{n}.dossier.md").write_text(text)
     v, usage, model = ask(SYSTEM, text)
     if v.get("verdict") not in VERDICTS:   # it would fit no group of the queue
@@ -203,9 +209,9 @@ def triage_issue(repo, d, n, out):
     return res
 
 
-def _safe(repo, d, n, out):
+def _safe(repo, d, n, out, base_ref="origin/HEAD"):
     try:
-        return triage_issue(repo, d, n, out)
+        return triage_issue(repo, d, n, out, base_ref=base_ref)
     except Exception as ex:
         return {"n": n, "error": str(ex)[:300], "transient": retry.transient(ex)}
 
@@ -220,16 +226,16 @@ def list_issues(repo):
         sys.exit(1)
 
 
-def fetch(d):
-    """Refresh the clone. Without origin/HEAD every lookup would come back empty and look like "nothing was done"."""
+def fetch(d, base_ref="origin/HEAD"):
+    """Refresh the clone. Without `base_ref` every lookup would come back empty and look like "nothing was done"."""
     try:
         sh(["git", "fetch", "-q"], d, check=True)
     except RuntimeError as ex:
         print(f"WARNING git fetch failed, the code read may be out of date ({str(ex)[:200]})", flush=True)
     try:
-        sh(["git", "rev-parse", "--verify", "-q", "origin/HEAD"], d, check=True)
+        sh(["git", "rev-parse", "--verify", "-q", base_ref], d, check=True)
     except RuntimeError:
-        sys.exit(f"ERROR {d}: origin/HEAD does not resolve. In a clone of the GitHub repository, run: "
+        sys.exit(f"ERROR {d}: {base_ref} does not resolve. In a clone of the GitHub repository, run: "
                  "git remote set-head origin -a")
 
 
@@ -251,7 +257,8 @@ def main():
     d = os.path.expanduser(o.dir) if o.dir else config.clone_path(o.repo)
     if not os.path.isdir(d):
         a.error(f"no local clone at {d}")
-    fetch(d)
+    base_ref = _base_ref(o.repo)
+    fetch(d, base_ref=base_ref)
     warning = similar.refresh()   # if it fails, dossiers simply have no neighbours
     if warning:
         print(f"WARNING {warning}", flush=True)
@@ -260,7 +267,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(o.j) as pool, open(out / "results.jsonl", "a") as f:
         def run(nums):
-            for res in pool.map(lambda n: _safe(o.repo, d, n, out), nums):
+            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref), nums):
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
                 f.flush()
                 print_line(res)

@@ -65,14 +65,14 @@ def git(d, *args):
     return retry.sh(["git", "-C", d, *args], check=True)
 
 
-def base_unchanged(d, ident):
-    """The kept diff still holds if none of its files moved on origin/HEAD since the base it was tested on."""
+def base_unchanged(d, ident, base_ref="origin/HEAD"):
+    """The kept diff still holds if none of its files moved on `base_ref` since the base it was tested on."""
     rep, diff = agent.report(ident)
     names = [c for c, _ in checks.blocks(diff)]
     if not rep.get("base") or not names:
         return False
     retry.sh(["git", "-C", d, "fetch", "-q", "origin"])
-    r = subprocess.run(["git", "-C", d, "diff", "--name-only", rep["base"], "origin/HEAD", "--", *names],
+    r = subprocess.run(["git", "-C", d, "diff", "--name-only", rep["base"], base_ref, "--", *names],
                        capture_output=True, text=True)
     return r.returncode == 0 and not r.stdout.strip()
 
@@ -224,11 +224,11 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 return {**res, "status": "pr_closed",
                         "reasons": [f"pull request {view.get('state')} while waiting for changes"]}
             res["branch"] = view.get("headRefName") or res.get("branch")
-            applied = bool(previous.strip()) and base_unchanged(d, ident)
+            applied = bool(previous.strip()) and base_unchanged(d, ident, base_ref)
             asked = ["review of the pull request, changes asked: " + res["changes"]]
             attempt(brief + second_brief(asked, previous, applied), agent.patch_path(ident) if applied else None,
                     second=asked)
-        elif rep and previous.strip() and rep.get("status") != "outside" and base_unchanged(d, ident):
+        elif rep and previous.strip() and rep.get("status") != "outside" and base_unchanged(d, ident, base_ref):
             res["reused"] = True
         elif res.get("rerun_agent"):          # the last run was cut by the model server: run again as it was
             if res.get("chances"):
@@ -264,23 +264,23 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                     raise agent.Unavailable("agent interrupted, model lost on the way: " + rep["error"][-200:])
                 tail = (rep.get("test_tail") or "").strip()
                 step = "proof"
-                compared = checks.compare_base(d, rep.get("base") or "origin/HEAD", diff, test)
+                compared = checks.compare_base(d, rep.get("base") or base_ref, diff, test)
                 step = "agent"
                 if not compared["ok"]:
                     return ["test failing" + (f":\n{tail[-600:]}" if tail else "") +
                             f"\n(compared with the base: {compared['detail']})"], True, {}
                 res["red_base"] = compared["detail"]
             reasons, touched = checks.guards(diff, e.get("files") or [], scope, scope if cfg.get("tests") else None)
-            if found := checks.generated(d, rep.get("base") or "origin/HEAD", touched):
+            if found := checks.generated(d, rep.get("base") or base_ref, touched):
                 reasons.append(checks.generated_reason(found))
             if reasons:
                 return reasons, False, {}
             extra = checks.beyond(touched, e.get("files") or [])
             step = "proof"
-            base = rep.get("base") or "origin/HEAD"
+            base = rep.get("base") or base_ref
             if res.get("reused") and not res.get("retested"):
                 # tested by the agent on another base, perhaps with another command: run again on today's
-                base = git(d, "rev-parse", "origin/HEAD").strip()
+                base = git(d, "rev-parse", base_ref).strip()
                 code, out = checks.replay(d, base, diff, test)
                 if code != 0:
                     compared = checks.compare_base(d, base, diff, test)

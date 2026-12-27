@@ -94,6 +94,45 @@ class AuditFixesTest(unittest.TestCase):
             res = settings.repositories()
         self.assertEqual(list(res.keys()), ["o/live"])
 
+    def test_base_ref_respects_configured_base_branch(self):
+        import triage
+        from loop import fix
+        self.cfg.write_text(
+            '[output]\nruns_dir = "runs"\n'
+            '[loop]\nchoices_file = "choices.json"\n'
+        )
+        (Path(self.tmp.name) / "choices.json").write_text(json.dumps({
+            "ui": {"loop": {"repos": {"org/app": {"base_branch": "develop"}}}}
+        }))
+        config.load.cache_clear()
+        self.assertEqual(triage._base_ref("org/app"), "origin/develop")
+        self.assertEqual(estimate._base_ref("org/app"), "origin/develop")
+        self.assertEqual(triage._base_ref("o/other"), "origin/HEAD")
+        with mock.patch("loop.fix.agent.report", return_value=({"base": "abc"}, "diff --git a/x b/x\n--- a/x\n+++ b/x\n")), \
+             mock.patch("loop.fix.checks.blocks", return_value=[("x", "")]), \
+             mock.patch("loop.fix.retry.sh", return_value=""), \
+             mock.patch("loop.fix.subprocess.run", return_value=mock.Mock(returncode=0, stdout="")) as m_run:
+            self.assertTrue(fix.base_unchanged("/tmp/repo", "id1", base_ref="origin/develop"))
+        self.assertIn("origin/develop", m_run.call_args[0][0])
+
+    def test_safeguards_hold_pr_targeting_wrong_base_branch(self):
+        from loop import review
+        self.cfg.write_text(
+            '[output]\nruns_dir = "runs"\n'
+            '[loop]\nchoices_file = "choices.json"\n'
+        )
+        (Path(self.tmp.name) / "choices.json").write_text(json.dumps({
+            "ui": {"loop": {"repos": {"org/web": {"mode": "auto-merge", "base_branch": "develop"}}}}
+        }))
+        config.load.cache_clear()
+        measured = {"green": True, "proof": {"ok": True, "measured": True}}
+        hold_main = review.safeguards("org/web", {"manual_merge": True},
+                                      {"baseRefName": "main", "labels": [], "commits": []}, "", measured, {})
+        self.assertTrue(any("not configured base_branch develop" in x for x in hold_main["hold"]))
+        ok_dev = review.safeguards("org/web", {"manual_merge": True},
+                                   {"baseRefName": "develop", "labels": [], "commits": []}, "", measured, {})
+        self.assertEqual(ok_dev["hold"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

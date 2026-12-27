@@ -213,6 +213,10 @@ def safeguards(repo, cfg, view, diff, measured, record):
         g["hold"].append(f"{repo}: never merged by the loop")
     if settings.repo_mode(repo, cfg) == "pr-only":
         g["hold"].append(f"{repo}: pr-only mode (manual merge / MEP)")
+    configured_base = settings.base_branch(repo, cfg)
+    pr_base = view.get("baseRefName") or ""
+    if configured_base and pr_base and pr_base != configured_base:
+        g["hold"].append(f"{repo}: PR targets {pr_base}, not configured base_branch {configured_base}")
     if labelled(view, loop["go_label"]):
         g["hold"].append(f"label {loop['go_label']} is set")
     if cfg.get("manual_merge"):
