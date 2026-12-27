@@ -208,9 +208,35 @@ def repo_head(d, base_ref="origin/HEAD"):
     return sha, ts
 
 
+def _valid_effort_times(runs, repo):
+    """{n: latest timestamp} of valid effort estimates for `repo` across effort-*.jsonl files."""
+    seen = {}
+    for f in sorted(runs.glob("effort-*.jsonl"), key=lambda p: (p.stat().st_mtime, p.name)):
+        try:
+            fmtime = f.stat().st_mtime
+            lines = f.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict) or e.get("repo") != repo or "error" in e or "agent_ready" not in e:
+                continue
+            n = e.get("n")
+            if isinstance(n, int):
+                ts = float(e.get("estimated_at") or fmtime)
+                seen[n] = max(seen.get(n, 0.0), ts)
+    return seen
+
+
 def latest_triage_records(runs, repo):
     """{n: (result_dict, mtime, has_effort)} from previous valid triage runs of `repo`."""
     slug = repo.replace("/", "_")
+    effort_times = _valid_effort_times(runs, repo)
     found = {}
     for folder in sorted(p for p in runs.glob(f"20??-??-??-{slug}") if p.is_dir()):
         for path in folder.glob("[0-9]*.json"):
@@ -235,6 +261,8 @@ def latest_triage_records(runs, repo):
                     has_effort = isinstance(eff, dict) and "error" not in eff and "agent_ready" in eff
                 except (OSError, ValueError):
                     has_effort = False
+            if not has_effort and effort_times.get(n, 0.0) >= mtime - 60:
+                has_effort = True
             found[n] = (res, mtime, has_effort)
     return found
 

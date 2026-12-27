@@ -39,6 +39,25 @@ class IncrementalUnitTest(unittest.TestCase):
         # Missing updatedAt never silently skips
         self.assertFalse(triage.is_unchanged(prev, t_mtime, True, "abc", old_commit, ""))
 
+    def test_latest_triage_records_falls_back_to_effort_jsonl(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runs = Path(folder)
+            day_dir = runs / "2026-12-20-acme_shop"
+            day_dir.mkdir()
+            (day_dir / "7.json").write_text(json.dumps({
+                "n": 7, "verdict": {"verdict": "partial"}, "head": "abc", "updated_at": "2026-12-19T00:00:00Z",
+            }))
+            mtime = (day_dir / "7.json").stat().st_mtime
+            # Without effort file or jsonl entry -> has_effort is False
+            rec = triage.latest_triage_records(runs, "acme/shop")
+            self.assertFalse(rec[7][2])
+            # With matching effort-*.jsonl entry -> has_effort is True
+            (runs / "effort-2026-12-20.jsonl").write_text(json.dumps({
+                "repo": "acme/shop", "n": 7, "agent_ready": False, "estimated_at": mtime + 5,
+            }) + "\n")
+            rec2 = triage.latest_triage_records(runs, "acme/shop")
+            self.assertTrue(rec2[7][2])
+
 
 class IncrementalPipelineTest(unittest.TestCase):
     def test_second_run_skips_unchanged_and_reacts_to_commit_or_full(self):
