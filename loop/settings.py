@@ -179,24 +179,34 @@ def read_json(path, default):
         return default
 
 
+def _repo_meta(repo):
+    """Return (is_private, is_archived) from GitHub. Unknown falls back to (False, False)."""
+    try:
+        out = retry.sh(["gh", "repo", "view", repo, "--json", "visibility,isArchived"], check=True)
+        info = json.loads(out or "{}")
+    except (RuntimeError, ValueError, OSError):
+        return False, False
+    return info.get("visibility") in ("PRIVATE", "INTERNAL"), bool(info.get("isArchived"))
+
+
 def _visibility_cached(repos):
-    """Map repo -> is_private using a 24h state cache (read-only status/listing; writes.py always re-checks live)."""
+    """Map repo -> (is_private, is_archived) using a 24h state cache (read-only status/listing; writes.py always re-checks live)."""
     cache_file = config.state_dir() / "visibility-cache.json"
     now = __import__("time").time()
     cached = read_json(cache_file, {})
     result, missing = {}, []
     for r in repos:
         entry = cached.get(r.lower())
-        if isinstance(entry, dict) and now - float(entry.get("at") or 0) < 86400 and "private" in entry:
-            result[r] = bool(entry["private"])
+        if isinstance(entry, dict) and now - float(entry.get("at") or 0) < 86400 and "private" in entry and "archived" in entry:
+            result[r] = (bool(entry["private"]), bool(entry["archived"]))
         else:
             missing.append(r)
     if missing:
         with ThreadPoolExecutor(8) as pool:
-            fetched = list(pool.map(writes.is_private, missing))
-        for r, is_priv in zip(missing, fetched):
-            result[r] = bool(is_priv)
-            cached[r.lower()] = {"private": bool(is_priv), "at": now}
+            fetched = list(pool.map(_repo_meta, missing))
+        for r, (is_priv, is_arch) in zip(missing, fetched):
+            result[r] = (bool(is_priv), bool(is_arch))
+            cached[r.lower()] = {"private": bool(is_priv), "archived": bool(is_arch), "at": now}
         try:
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             tmp = cache_file.with_suffix(".tmp")
@@ -207,9 +217,10 @@ def _visibility_cached(repos):
     return [result[r] for r in repos]
 
 
-def repositories(include_public=False):
+def repositories(include_public=False, include_archived=False):
     """{"owner/name": {dir, test, tests, manual_merge, private}}, hand-written entries first. Private repositories
-    plus public repositories explicitly opted in by the owner (or all discovered public repos when include_public=True)."""
+    plus public repositories explicitly opted in by the owner (or all discovered public repos when include_public=True).
+    Archived repositories are skipped unless include_archived=True."""
     hand, auto = files()
     out = read_json(hand, {})
     known = {k.lower() for k in out}
@@ -226,9 +237,11 @@ def repositories(include_public=False):
             if os.path.isdir(os.path.join(d, ".git")):
                 out[orig] = {"dir": d, "test": guess_test(d)}
                 known.add(full)
-    private = _visibility_cached(list(out.keys()))
+    meta = _visibility_cached(list(out.keys()))
     kept = {}
-    for (k, v), is_priv in zip(out.items(), private):
+    for (k, v), (is_priv, is_arch) in zip(out.items(), meta):
+        if is_arch and not include_archived:
+            continue
         if is_priv or include_public or is_public_opted_in(k):
             kept[k] = {**v, "private": is_priv}
     return kept

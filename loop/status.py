@@ -61,6 +61,7 @@ def collect(asked=()):
                      "tools": tools.capabilities(full, cfg),
                      "candidates": per.get(f, 0)}
     active = {k.lower() for k, v in out.items() if v.get("on")}
+    ests = state.estimates()
     week, rejected, merged_week, merged_total, blocked, recent_merged = time.time() - 7 * 86400, 0, 0, 0, [], []
     for k, v in everything.items():
         if not isinstance(v, dict):
@@ -70,7 +71,9 @@ def collect(asked=()):
             repo_k, _, num_k = k.rpartition("#")
             if repo_k.lower() in active:
                 reason = (v.get("reasons") or [v.get("detail") or v.get("abandon") or ""])[0]
-                nxt_ts = state.next_retry_at(v)
+                est = ests.get((repo_k, int(num_k))) if num_k.isdigit() else None
+                eligible = est is None or state.is_eligible_estimate(est, repo_k)
+                nxt_ts = state.next_retry_at(v) if eligible else None
                 blocked.append({
                     "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
                     "status": st, "reason": str(reason).replace("\n", " ")[:180],

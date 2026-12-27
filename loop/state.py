@@ -88,12 +88,18 @@ def estimates():
 
 
 def last_triages():
-    """(repo, n) -> time of the latest archived triage."""
+    """(repo, n) -> time of the latest archived triage or effort estimate."""
     seen = {}
     for f in config.runs_dir().glob("20??-??-??-*/[0-9]*.json"):
         if not f.stem.isdigit():
             continue
         key = (f.parent.name[11:].replace("_", "/", 1), int(f.stem))
+        seen[key] = max(seen.get(key, 0), f.stat().st_mtime)
+    for f in config.runs_dir().glob("20??-??-??-*/[0-9]*.effort.json"):
+        stem = f.name[:-len(".effort.json")]
+        if not stem.isdigit():
+            continue
+        key = (f.parent.name[11:].replace("_", "/", 1), int(stem))
         seen[key] = max(seen.get(key, 0), f.stat().st_mtime)
     return seen
 
@@ -172,6 +178,30 @@ def to_try(prev):
     return False
 
 
+def skip_labeled(e):
+    """True when the issue carries a label listed in [loop] skip_labels."""
+    skipped = {str(x).lower() for x in (settings.loop().get("skip_labels") or [])}
+    if not skipped:
+        return False
+    labels = {str(x).lower() for x in (e.get("labels") or [])}
+    return bool(skipped & labels)
+
+
+def is_eligible_estimate(e, repo=None):
+    """True when an estimate allows the loop to attempt the ticket (ignoring loop-state / repo filters)."""
+    if not e or e.get("wrong_repo") or skip_labeled(e):
+        return False
+    if e.get("agent_ready"):
+        return True
+    target_repo = repo or e.get("repo")
+    return (
+        int(e.get("difficulty") or 9) <= 4
+        and not (e.get("blockers") or [])
+        and e.get("verdict") in ("not_started", "partial", None)
+        and chain.has_frontier(chain.fix_chain(target_repo))
+    )
+
+
 def candidates(state, repos, counts=None, names=None):
     """Tickets to try: rejected ones first, repositories with a test command, easiest first. `counts` receives why
     tickets are left out, `names` which ones."""
@@ -181,14 +211,10 @@ def candidates(state, repos, counts=None, names=None):
         if e.get("wrong_repo"):
             counts["wrong repository"] = counts.get("wrong repository", 0) + 1
             continue
-        frontier_eligible = (
-            not e.get("agent_ready")
-            and int(e.get("difficulty") or 9) <= 4
-            and not (e.get("blockers") or [])
-            and e.get("verdict") in ("not_started", "partial", None)
-            and chain.has_frontier(chain.fix_chain(repo))
-        )
-        if not e.get("agent_ready") and not frontier_eligible:
+        if skip_labeled(e):
+            counts["skipped label"] = counts.get("skipped label", 0) + 1
+            continue
+        if not is_eligible_estimate(e, repo):
             continue
         prev = state.get(f"{repo}#{n}")
         why = ("hidden" if settings.hidden(repo) else

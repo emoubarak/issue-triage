@@ -135,7 +135,7 @@ def entry(repos, everything, say, deadline, gate):
             if settled(everything.get(f"{repo}#{i['number']}")):
                 continue
             if datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp() > \
-                    seen.get((repo, i["number"]), 0):
+                    seen.get((repo, i["number"]), 0) + 5:
                 chosen.setdefault(repo, set()).add(i["number"])
     waiting = config.runs_dir() / "entry-waiting.json"      # triaged by an entry that was cut: taken again
     for key in settings.read_json(waiting, []):
@@ -252,15 +252,40 @@ def summary_line(key, title, r):
 
 
 def reconcile_blocked(repos, say, dry=False):
-    """Automatically retire blocked tickets whose repo is archived/read-only or whose GitHub issue is already closed."""
+    """Automatically retire blocked tickets whose repo is archived/read-only or whose GitHub issue is already closed,
+    and update needs_go/pr tickets whose pull request was already merged or closed on GitHub."""
     everything = state.load()
     by_repo = {}
     retired = []
     for key, rec in everything.items():
-        if not isinstance(rec, dict) or rec.get("status") not in ("rejected", "abandoned", "error") or "#" not in key:
+        if not isinstance(rec, dict) or "#" not in key:
+            continue
+        st = rec.get("status")
+        if st in ("needs_go", "pr") and rec.get("pr"):
+            try:
+                info = json.loads(retry.sh(["gh", "pr", "view", str(rec["pr"]), "--json", "state"], check=True) or "{}")
+            except (RuntimeError, ValueError, OSError):
+                continue
+            pr_st = str(info.get("state") or "").upper()
+            if pr_st == "MERGED":
+                state.save(key, {**rec, "status": "merged",
+                                 "reconciled_at": datetime.now().isoformat(timespec="minutes")}, dry)
+                repo_k, _, num_k = key.rpartition("#")
+                if not dry and settings.loop().get("status_labels", False) and num_k.isdigit():
+                    try:
+                        writes.issue_labels(repo_k, int(num_k), remove=("agent-wip", "agent-blocked"))
+                    except Exception:
+                        pass
+                retired.append(f"{key} (pr merged)")
+            elif pr_st == "CLOSED":
+                state.save(key, {**rec, "status": "pr_closed",
+                                 "reconciled_at": datetime.now().isoformat(timespec="minutes")}, dry)
+                retired.append(f"{key} (pr closed)")
+            continue
+        if st not in ("rejected", "abandoned", "error"):
             continue
         detail = str(rec.get("detail") or "").lower()
-        if rec.get("status") == "error" and "archived" in detail and "read-only" in detail:
+        if st == "error" and "archived" in detail and "read-only" in detail:
             state.save(key, {**rec, "status": "archived_repo",
                              "retired_at": datetime.now().isoformat(timespec="minutes")}, dry)
             retired.append(f"{key} (archived repo)")
