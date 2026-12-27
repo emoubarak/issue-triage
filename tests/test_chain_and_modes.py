@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402
-import writes  # noqa: E402
 from loop import chain, external, review, settings, state, tools  # noqa: E402
 
 

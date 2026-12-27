@@ -1,5 +1,4 @@
 import json
-import socket
 import threading
 import unittest
 import urllib.request

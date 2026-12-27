@@ -12,7 +12,6 @@ import json
 import shutil
 import sys
 import tempfile
-import time
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -60,7 +59,7 @@ def notify_telegram(text):
     if not env_file.is_file():
         return
     try:
-        env = dict(l.split("=", 1) for l in env_file.read_text().splitlines() if "=" in l and not l.startswith("#"))
+        env = dict(line.split("=", 1) for line in env_file.read_text().splitlines() if "=" in line and not line.startswith("#"))
         token = env.get("TELEGRAM_BOT_TOKEN", "").strip().strip("\"'")
         chat = env.get("TELEGRAM_HOME_CHANNEL", "").strip().strip("\"'")
         if not (token and chat):
