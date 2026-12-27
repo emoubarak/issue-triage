@@ -179,14 +179,18 @@ def read_json(path, default):
         return default
 
 
-def _repo_meta(repo):
-    """Return (is_private, is_archived) from GitHub. Unknown falls back to (False, False)."""
+def _is_archived(repo):
+    """True only if GitHub explicitly reports the repository as archived."""
     try:
-        out = retry.sh(["gh", "repo", "view", repo, "--json", "visibility,isArchived"], check=True)
-        info = json.loads(out or "{}")
-    except (RuntimeError, ValueError, OSError):
-        return False, False
-    return info.get("visibility") in ("PRIVATE", "INTERNAL"), bool(info.get("isArchived"))
+        out = retry.sh(["gh", "repo", "view", repo, "--json", "isArchived", "--jq", ".isArchived"], check=True)
+    except (RuntimeError, OSError):
+        return False
+    return out.strip().lower() == "true"
+
+
+def _repo_meta(repo):
+    """Return (is_private, is_archived) from GitHub, reusing writes.is_private so visibility guards stay shared."""
+    return writes.is_private(repo), _is_archived(repo)
 
 
 def _visibility_cached(repos):
