@@ -22,7 +22,7 @@ DEFAULTS = {
         "discover": False, "clone_root": "", "label": "agent-local", "go_label": "needs-go", "legacy_review_label": "",
         "signature": "Written by issue-triage", "legacy_signatures": [], "legacy_markers": [],
         "max_code_lines": 400, "max_doc_lines": 100, "max_merge_lines": 200, "error_days": 3,
-        "retry_cooldown_hours": 24, "retry_max_cycles": 3,
+        "retry_cooldown_hours": 24, "retry_max_cycles": 3, "ci_watch": True,
         "sensitive": r"(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)(CLAUDE|AGENTS)\.md$|(^|/)systemd/|\.(timer|service)$|cron",
         "real_send": r"envoi|factur|publi(er|cation|sh)|poster|telegram|smtp|mail|payment|paiement|stripe|billing|invoice|send",
         "pause_command": [], "busy_lock": "", "summary_file": "", "workdir": "",

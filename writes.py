@@ -77,6 +77,20 @@ def issue_close(repo, number, completed):
     close(repo, number, completed)
 
 
+def issue_create(repo, title, body, labels=()):
+    """Create a GitHub issue on a writable repo (gated by ISSUE_TRIAGE_ALLOW_PR=1)."""
+    _gate("pr")
+    _private(repo)
+    args = ["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body]
+    for name in labels:
+        if name in ("ci", "bug"):
+            colors = {"ci": ("b60205", "Continuous integration failure"), "bug": ("d73a4a", "Something isn't working")}
+            if allowed("label"):
+                label_create(repo, name, *colors[name])
+            args += ["--label", name]
+    return retry.sh(args, check=True).strip()
+
+
 def push(repo, clone, url, branch):
     """Force-push HEAD of `clone` to the loop's own branch."""
     _gate("push")

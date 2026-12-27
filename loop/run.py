@@ -23,7 +23,7 @@ import close  # noqa: E402
 import config  # noqa: E402
 import retry  # noqa: E402
 import writes  # noqa: E402
-from loop import chain, external, fix, review, settings, state  # noqa: E402
+from loop import chain, ci_watch, external, fix, review, settings, state  # noqa: E402
 
 PAUSE_AFTER_FAILURE = 6 * 3600
 CUTS_MAX = 6           # cuts per ticket and per day that count for nothing; beyond, a transient error
@@ -477,6 +477,10 @@ def continuous(repos, o):
                 reconcile_blocked(repos, report.say, o.dry)
             except Exception as ex:      # noqa: BLE001
                 print(f"blocked reconciliation failed: {ex!r}", flush=True)
+            try:
+                ci_watch.check_all(repos, report.say, o.dry)
+            except Exception as ex:      # noqa: BLE001
+                print(f"ci watch pass failed: {ex!r}", flush=True)
             last_close = time.time()
         opened = open_count(repos)
         if opened is None:
