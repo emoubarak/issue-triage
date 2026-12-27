@@ -18,6 +18,8 @@
   <a href="#use">Use</a>
 </p>
 
+<img src="docs/demo.gif" alt="issue-triage web UI walkthrough: Activity, Projects, and Models & Guardrails" width="100%">
+
 </div>
 
 ---
@@ -102,6 +104,7 @@ Every GitHub write is **disabled by default** and controlled by explicit environ
 
 ```sh
 ./run.sh                                          # triage + queue + effort estimate across configured repos
+issue-triage serve --demo                         # standalone web UI on synthetic data (http://127.0.0.1:8560)
 issue-triage loop-status                          # JSON state of repos, modes, chains, candidates, blocked & reviews
 issue-triage retry owner/repo#42                  # reset a blocked/rejected issue and re-queue it
 issue-triage review-external                      # read-only review of open external PRs on public repos

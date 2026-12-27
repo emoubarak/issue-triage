@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Loop — issue-triage</title>
+<style>
+:root {
+  --bg: #f5f5f7; --panel: #ffffff; --card: #f8f9fb; --line: rgba(0,0,0,.09);
+  --fg: #1d1d1f; --muted: #6e6e73; --accent: #0071e3; --accent-b: rgba(0,113,227,.12);
+  --ok: #1f883d; --ok-b: rgba(31,136,61,.12); --warn: #b25e09; --warn-b: rgba(178,94,9,.14);
+  --bad: #cf222e; --bad-b: rgba(207,34,46,.12); --purple: #7c3aed; --purple-b: rgba(124,58,237,.12);
+  --shadow: 0 1px 3px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --panel: #171a21; --card: #1e222b; --line: rgba(255,255,255,.09);
+    --fg: #f3f4f6; --muted: #9ca3af; --accent: #3b9eff; --accent-b: rgba(59,158,255,.15);
+    --ok: #34d399; --ok-b: rgba(52,211,153,.15); --warn: #fbbf24; --warn-b: rgba(251,191,36,.15);
+    --bad: #f87171; --bad-b: rgba(248,113,113,.15); --purple: #a78bfa; --purple-b: rgba(167,139,250,.15);
+    --shadow: 0 2px 8px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --panel: #171a21; --card: #1e222b; --line: rgba(255,255,255,.09);
+  --fg: #f3f4f6; --muted: #9ca3af; --accent: #3b9eff; --accent-b: rgba(59,158,255,.15);
+  --ok: #34d399; --ok-b: rgba(52,211,153,.15); --warn: #fbbf24; --warn-b: rgba(251,191,36,.15);
+  --bad: #f87171; --bad-b: rgba(248,113,113,.15); --purple: #a78bfa; --purple-b: rgba(167,139,250,.15);
+  --shadow: 0 2px 8px rgba(0,0,0,.35);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 20px 24px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.tabs { display: flex; gap: 6px; background: var(--panel); padding: 4px; border-radius: 10px; border: 1px solid var(--line); }
+.tab { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
+.tab.on { background: var(--accent); color: #fff; }
+.actions { display: flex; gap: 8px; align-items: center; }
+button.btn { border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-weight: 500; padding: 7px 13px; border-radius: 8px; cursor: pointer; }
+button.btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.btn:hover { filter: brightness(1.06); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+.kpi small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+.kpi strong { font-size: 22px; font-weight: 700; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+.gridm { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .grid2, .gridm { grid-template-columns: 1fr; } .wrap { padding: 14px; } }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.box h2 { margin: 0 0 12px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--card); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.pill.ok { background: var(--ok-b); color: var(--ok); border-color: transparent; }
+.pill.warn { background: var(--warn-b); color: var(--warn); border-color: transparent; }
+.pill.bad { background: var(--bad-b); color: var(--bad); border-color: transparent; }
+.pill.acc { background: var(--accent-b); color: var(--accent); border-color: transparent; }
+.pill.pur { background: var(--purple-b); color: var(--purple); border-color: transparent; }
+.item { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.item:last-child { margin-bottom: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-sp { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.muted { color: var(--muted); font-size: 12.5px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+input[type="text"], input[type="search"], input[type="number"], select, textarea {
+  background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 10px; font: inherit;
+}
+textarea { width: 100%; min-height: 58px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.repo-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.repo-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 220px; }
+.repo-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.field { margin-bottom: 14px; }
+.field label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.sticky { position: sticky; top: 16px; }
+.toast { position: fixed; bottom: 18px; right: 18px; background: var(--fg); color: var(--bg); padding: 9px 14px; border-radius: 9px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast.show { opacity: 1; }
+details { margin-top: 8px; }
+details summary { cursor: pointer; font-size: 12.5px; color: var(--accent); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Agent Loop</h1>
+      <span id="statePill" class="pill">Loading…</span>
+      <span id="demoPill" class="pill pur" hidden>Demo</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab on" data-tab="activity" role="tab">Activity</button>
+      <button class="tab" data-tab="projects" role="tab">Projects</button>
+      <button class="tab" data-tab="models" role="tab">Models &amp; Guardrails</button>
+    </nav>
+    <div class="actions">
+      <button class="btn" id="extBtn" title="Run read-only security pre-review on external PRs">Review external PRs</button>
+      <button class="btn pri" id="refBtn">Refresh</button>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+  <main id="view"></main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+let DATA = null, TAB = (location.hash.slice(1) || "activity"), Q = "", MODE_F = "all";
+
+window.addEventListener("message", e => {
+  if (e.data && e.data.type === "hub-theme" && (e.data.theme === "dark" || e.data.theme === "light")) {
+    document.documentElement.dataset.theme = e.data.theme;
+  }
+});
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+async function api(path, body) {
+  const opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opt);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+
+async function load(fresh = false) {
+  try {
+    DATA = await api("/api/status" + (fresh ? "?fresh=1" : ""));
+    paint();
+  } catch (e) {
+    $("#statePill").textContent = "Error";
+    $("#statePill").className = "pill bad";
+    $("#view").innerHTML = `<div class="box"><p class="muted">${esc(e.message)}</p></div>`;
+  }
+}
+
+function paint() {
+  if (!DATA) return;
+  const L = DATA.loop || {}, R = DATA.repos || {}, PRS = DATA.prs || [];
+  const running = !!(L.last_run && L.last_run.running);
+  $("#statePill").textContent = running ? "Running" : "Idle";
+  $("#statePill").className = "pill " + (running ? "ok" : "acc");
+  $("#demoPill").hidden = !DATA.demo;
+
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === TAB));
+
+  const lim = Number(L.frontier_daily_limit || 0);
+  const used = Number(L.frontier_used_today || 0);
+  $("#kpis").innerHTML = `
+    <div class="kpi"><small>Active repos</small><strong>${L.repos ?? 0}</strong></div>
+    <div class="kpi"><small>Open agent PRs</small><strong>${PRS.length}</strong></div>
+    <div class="kpi"><small>Ready queue</small><strong>${L.candidates ?? 0}</strong></div>
+    <div class="kpi"><small>Blocked / failed</small><strong style="color:${(L.blocked||[]).length?'var(--bad)':'inherit'}">${(L.blocked||[]).length}</strong></div>
+    <div class="kpi"><small>Cloud runs today</small><strong>${lim ? `${used} / ${lim}` : `${used} (∞)`}</strong></div>
+  `;
+
+  if (TAB === "projects") paintProjects(R);
+  else if (TAB === "models") paintModels(L);
+  else paintActivity(L, PRS);
+}
+
+function paintActivity(L, PRS) {
+  const prsHtml = PRS.length ? PRS.map(p => {
+    const rev = p.review;
+    const revPill = rev && rev.verdict ? `<span class="pill ${rev.verdict==='merge'?'ok':rev.verdict==='abandon'?'bad':'warn'}">${esc(rev.verdict)}</span>` : "";
+    return `<div class="item">
+      <div class="row-sp">
+        <div class="row">
+          <span class="pill ${p.ci==='ok'?'ok':'acc'}">${p.ci==='ok'?'CI green':'Open'}</span>
+          <a href="${esc(p.url)}" target="_blank" rel="noopener"><strong>${esc(p.title)}</strong></a>
+        </div>
+        <span class="muted">${esc(p.repo)} #${p.n}</span>
+      </div>
+      <div class="row" style="margin-top:6px">
+        ${p.model ? `<span class="pill pur">${esc(p.model)}</span>` : ""}
+        ${revPill}
+        ${rev && rev.action ? `<span class="muted">${esc(rev.action)}</span>` : ""}
+      </div>
+      ${rev && rev.summary ? `<details><summary>PR review · ${esc(rev.reviewer || "review chain")}</summary><p class="muted" style="margin:6px 0 0">${esc(rev.summary)}</p></details>` : ""}
+    </div>`;
+  }).join("") : `<p class="muted">No open agent pull requests right now.</p>`;
+
+  const ext = L.external_prs || [];
+  const extHtml = ext.length ? `<div class="box"><h2>External PR reviews <span class="pill">${ext.length}</span></h2>${ext.map(p => `
+    <div class="item">
+      <div class="row-sp">
+        <div class="row"><span class="pill ${p.verdict==='safe'?'ok':p.verdict==='security_risk'?'bad':'warn'}">${esc((p.verdict||"").replace(/_/g," "))}</span>
+        <a href="${esc(p.url)}" target="_blank" rel="noopener"><strong>${esc(p.title)}</strong></a></div>
+        <span class="muted">${esc(p.repo)} #${p.number} · @${esc(p.author)}</span>
+      </div>
+      <p class="muted" style="margin:6px 0 0">${esc(p.summary || "")}</p>
+    </div>`).join("")}</div>` : "";
+
+  const blk = L.blocked || [];
+  const blkHtml = `<div class="box"><h2>Blocked / Failed <span class="pill ${blk.length?'bad':''}">${blk.length}</span></h2>${
+    blk.length ? blk.map(b => `<div class="item">
+      <div class="row-sp">
+        <div class="row">
+          <span class="pill bad">${esc(b.status)}</span>
+          <a href="${esc(b.url)}" target="_blank" rel="noopener"><strong>${esc(b.key)}</strong></a>
+        </div>
+        <button class="btn" data-retry="${esc(b.key)}">Retry</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">${esc(b.reason || "No detail")}</p>
+    </div>`).join("") : `<p class="muted">No blocked tickets.</p>`
+  }</div>`;
+
+  const cands = L.candidate_list || [];
+  const candHtml = `<div class="box sticky"><h2>Ready queue <span class="pill acc">${L.candidates || 0}</span></h2>${
+    cands.length ? cands.map(k => {
+      const [repo, n] = k.split("#");
+      return `<div class="item" style="padding:9px 12px"><a href="https://github.com/${esc(repo)}/issues/${esc(n)}" target="_blank" rel="noopener">${esc(k)}</a></div>`;
+    }).join("") : `<p class="muted">Queue is empty.</p>`
+  }</div>`;
+
+  $("#view").innerHTML = `<div class="grid2"><div><div class="box"><h2>Open pull requests <span class="pill">${PRS.length}</span></h2>${prsHtml}</div>${extHtml}${blkHtml}</div><div>${candHtml}</div></div>`;
+}
+
+function paintProjects(R) {
+  const rows = Object.entries(R).sort((a,b) => (b[1].on - a[1].on) || a[0].localeCompare(b[0]))
+    .filter(([k, v]) => (!Q || k.toLowerCase().includes(Q)) && (MODE_F === "all" || v.mode === MODE_F));
+  const modes = [["all","All"],["auto-merge","Auto-merge"],["pr-only","PR only"],["off","Off"]];
+  $("#view").innerHTML = `<div class="box">
+    <div class="toolbar">
+      <input type="search" id="rq" value="${esc(Q)}" placeholder="Filter repositories…" style="min-width:240px">
+      ${modes.map(([k,l]) => `<button class="chip" data-mf="${k}" style="${MODE_F===k?'border-color:var(--accent);color:var(--accent)':''}">${l}</button>`).join("")}
+      <span class="muted" style="margin-left:auto">${rows.length} repositories</span>
+    </div>
+    ${rows.map(([full, cfg]) => {
+      const t = cfg.tools || {};
+      const badges = [
+        cfg.private ? `<span class="pill">Private</span>` : `<span class="pill pur">Public</span>`,
+        cfg.test ? `<span class="pill ok">Tests</span>` : `<span class="pill warn">No tests</span>`,
+        t.graphify ? `<span class="pill acc">Graph</span>` : "",
+        t.ui ? `<span class="pill acc">UI</span>` : "",
+        t.browser ? `<span class="pill acc">Browser</span>` : "",
+        cfg.candidates ? `<span class="pill ok">${cfg.candidates} ready</span>` : "",
+      ].filter(Boolean).join("");
+      return `<div class="repo-row" data-repo="${esc(full)}">
+        <div class="repo-left"><strong>${esc(full)}</strong>${badges}</div>
+        <div class="repo-ctrl">
+          <select data-act="mode" aria-label="Mode for ${esc(full)}">
+            <option value="auto-merge" ${cfg.mode==='auto-merge'?'selected':''}>Auto-merge</option>
+            <option value="pr-only" ${cfg.mode==='pr-only'?'selected':''}>PR only (MEP)</option>
+            <option value="off" ${cfg.mode==='off'?'selected':''}>Off</option>
+          </select>
+          <input type="text" data-act="base_branch" value="${esc(cfg.base_branch||'')}" placeholder="default branch" style="width:125px" title="Target base branch">
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" data-act="ready_only" ${cfg.ready_only?'checked':''}> ready label</label>
+        </div>
+      </div>`;
+    }).join("") || `<p class="muted">No matching repositories.</p>`}
+  </div>`;
+}
+
+function paintModels(L) {
+  const presets = ["local:local-model", "opencode-go/deepseek-v4.1-flash", "opencode-go/muse-ember-1.1#high", "opencode-go/glm-5.4", "openrouter/deepseek-flash-latest", "openrouter/muse-ember-1.1-vertex#high", "agy:gemini-4-carbon-medium"];
+  const chips = target => `<div class="chips">${presets.map(m => `<button type="button" class="chip" data-add-to="${target}" data-val="${esc(m)}">+ ${esc(m)}</button>`).join("")}</div>`;
+  $("#view").innerHTML = `<div class="gridm">
+    <div class="box">
+      <h2>Ordered fallback chains</h2>
+      <div class="field"><label for="cFix">Fix chain (difficulty 1-2 start local; 3-4 go straight to cloud)</label><textarea id="cFix">${esc(L.fix_chain||"")}</textarea>${chips("cFix")}</div>
+      <div class="field"><label for="cR1">Review 1st pass chain</label><textarea id="cR1">${esc(L.review_first_chain||"")}</textarea>${chips("cR1")}</div>
+      <div class="field"><label for="cR2">Review 2nd pass chain (escalations &amp; safeguards)</label><textarea id="cR2">${esc(L.review_second_chain||"")}</textarea>${chips("cR2")}</div>
+      <button class="btn pri" id="saveChains">Save chains</button>
+    </div>
+    <div class="box sticky">
+      <h2>Guardrails</h2>
+      <div class="field"><label for="cLim">Daily cloud cap (0 = unlimited)</label><input type="number" id="cLim" min="0" value="${Number(L.frontier_daily_limit||0)}" style="width:100%"></div>
+      <div class="item"><small class="muted">External PR review</small><div><strong>${esc(L.external_pr_review||"off")}</strong></div></div>
+      <div class="item"><small class="muted">Test proof rule</small><div><strong>Red on base → Green on head</strong></div></div>
+      <div class="item"><small class="muted">Auto-repair trigger</small><div><strong>3 rapid no-change / 3 errors</strong></div></div>
+    </div>
+  </div>`;
+}
+
+document.addEventListener("click", async e => {
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { TAB = tab.dataset.tab; history.replaceState(null, "", "#" + TAB); paint(); return; }
+  const mf = e.target.closest("[data-mf]");
+  if (mf) { MODE_F = mf.dataset.mf; paint(); return; }
+  const add = e.target.closest("[data-add-to]");
+  if (add) {
+    const ta = $("#" + add.dataset.addTo), v = add.dataset.val;
+    const cur = ta.value.split(",").map(s => s.trim()).filter(Boolean);
+    if (!cur.includes(v)) { cur.push(v); ta.value = cur.join(", "); }
+    return;
+  }
+  const ret = e.target.closest("[data-retry]");
+  if (ret) {
+    try { await api("/api/retry", { key: ret.dataset.retry }); toast("Re-queued " + ret.dataset.retry); load(true); }
+    catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.id === "saveChains") {
+    try {
+      await api("/api/chains", {
+        fix_chain: $("#cFix").value, review_first_chain: $("#cR1").value,
+        review_second_chain: $("#cR2").value, frontier_daily_limit: Number($("#cLim").value || 0),
+      });
+      toast("Chains saved"); load(true);
+    } catch (err) { toast(err.message); }
+  }
+  if (e.target.id === "refBtn") { toast("Refreshing…"); load(true); }
+  if (e.target.id === "extBtn") {
+    try { await api("/api/external-review", {}); toast("External PR review started"); }
+    catch (err) { toast(err.message); }
+  }
+});
+
+document.addEventListener("input", e => { if (e.target.id === "rq") { Q = e.target.value.toLowerCase(); paint(); } });
+document.addEventListener("change", async e => {
+  const row = e.target.closest("[data-repo]");
+  if (!row || !e.target.dataset.act) return;
+  const repo = row.dataset.repo, act = e.target.dataset.act;
+  const val = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+  try { await api("/api/repo", { repo, [act]: val }); toast(`Saved ${repo}`); load(true); }
+  catch (err) { toast(err.message); }
+});
+
+load();
+</script>
+</body>
+</html>

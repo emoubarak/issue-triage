@@ -34,6 +34,7 @@ MODULES = {
     "retry": ("loop/retry_ticket.py", "clear a rejected/blocked ticket so the loop tries it again"),
     "reestimate": ("loop/reestimate.py", "estimate the open issues again with today's engine"),
     "loop-status": ("loop/status.py", "state of the loop as JSON"),
+    "serve": ("loop/web.py", "standalone web UI for the issue-triage fix loop"),
     "migrate-state": ("migrate_state.py", "convert the run folder of the French fork"),
 }
 
