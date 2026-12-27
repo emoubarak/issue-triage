@@ -35,7 +35,7 @@ def issue(n):
 if args[:2] == ["issue", "view"]:
     print(json.dumps(issue(args[2])))
 elif args[:2] == ["issue", "list"]:
-    print(json.dumps([{"number": int(n)} for n in ISSUES]))
+    print(json.dumps([{"number": int(n), "updatedAt": "2020-01-01T00:00:00Z"} for n in ISSUES]))
 elif args[:2] == ["pr", "list"]:
     print("[]")
 elif args[:2] == ["search", "issues"]:

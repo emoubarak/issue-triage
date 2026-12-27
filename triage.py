@@ -20,7 +20,7 @@ import tempfile
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -190,14 +190,80 @@ def ask(system, content, max_tokens=1500):
     return read_json(choice["message"]["content"]), answer.get("usage", {}), answer.get("model")
 
 
-def triage_issue(repo, d, n, out, base_ref="origin/HEAD"):
+def _parse_ts(raw):
+    """ISO-8601 timestamp to Unix seconds, or None when empty/unparseable."""
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def repo_head(d, base_ref="origin/HEAD"):
+    """(full commit sha, commit unix timestamp) of base_ref in clone `d`."""
+    raw = sh(["git", "log", "-1", "--format=%H %ct", base_ref], d).strip().split()
+    sha = raw[0] if raw else ""
+    ts = int(raw[1]) if len(raw) > 1 and raw[1].isdigit() else 0
+    return sha, ts
+
+
+def latest_triage_records(runs, repo):
+    """{n: (result_dict, mtime, has_effort)} from previous valid triage runs of `repo`."""
+    slug = repo.replace("/", "_")
+    found = {}
+    for folder in sorted(p for p in runs.glob(f"20??-??-??-{slug}") if p.is_dir()):
+        for path in folder.glob("[0-9]*.json"):
+            if not path.stem.isdigit():
+                continue
+            try:
+                res = json.loads(path.read_text())
+                mtime = path.stat().st_mtime
+            except (OSError, ValueError):
+                continue
+            if not isinstance(res, dict) or "error" in res or "verdict" not in res:
+                continue
+            n = int(path.stem)
+            prev = found.get(n)
+            if prev and prev[1] > mtime:
+                continue
+            effort_path = folder / f"{n}.effort.json"
+            has_effort = False
+            if effort_path.exists():
+                try:
+                    eff = json.loads(effort_path.read_text())
+                    has_effort = isinstance(eff, dict) and "error" not in eff and "agent_ready" in eff
+                except (OSError, ValueError):
+                    has_effort = False
+            found[n] = (res, mtime, has_effort)
+    return found
+
+
+def is_unchanged(prev, prev_mtime, has_effort, cur_head, head_ts, cur_updated):
+    """True when neither the base branch HEAD nor the issue changed since a complete previous triage."""
+    verdict = (prev.get("verdict") or {}).get("verdict")
+    if verdict in ("partial", "not_started", "unclear") and not has_effort:
+        return False
+    prev_head, prev_updated = prev.get("head") or "", prev.get("updated_at") or ""
+    if prev_head and prev_updated:
+        return bool(cur_head and cur_updated and prev_head == cur_head and prev_updated == cur_updated)
+    upd_ts = _parse_ts(cur_updated)
+    if upd_ts is None or not head_ts:
+        return False
+    return head_ts <= prev_mtime - 60 and upd_ts <= prev_mtime - 60
+
+
+def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None):
     t0 = time.time()
+    if head is None:
+        head = repo_head(d, base_ref)[0]
     t, shas, text = build_dossier(repo, d, n, base_ref=base_ref)
     (out / f"{n}.dossier.md").write_text(text)
     v, usage, model = ask(SYSTEM, text)
     if v.get("verdict") not in VERDICTS:   # it would fit no group of the queue
         raise RuntimeError(f"unexpected verdict: {str(v.get('verdict'))[:60]!r}")
-    res = {"n": n, "title": t["title"], "commits": shas, "verdict": v, "model": model, "usage": [usage]}
+    res = {"n": n, "title": t["title"], "commits": shas, "verdict": v, "model": model, "usage": [usage],
+           "head": head, "updated_at": t.get("updatedAt", "")}
     if v.get("verdict") in CLOSING and int(v.get("close_score", 0)) >= 60:
         counter, usage, _ = ask(COUNTER, f"{text}\n\n# Opinion of the first auditor\n{json.dumps(v)}", 600)
         res["counter"] = counter
@@ -209,21 +275,26 @@ def triage_issue(repo, d, n, out, base_ref="origin/HEAD"):
     return res
 
 
-def _safe(repo, d, n, out, base_ref="origin/HEAD"):
+def _safe(repo, d, n, out, base_ref="origin/HEAD", head=None):
     try:
-        return triage_issue(repo, d, n, out, base_ref=base_ref)
+        return triage_issue(repo, d, n, out, base_ref=base_ref, head=head)
     except Exception as ex:
         return {"n": n, "error": str(ex)[:300], "transient": retry.transient(ex)}
 
 
-def list_issues(repo):
-    """Open issues; if GitHub still does not answer after the retries, say so and give up on the repository."""
+def list_open_issues(repo):
+    """Open issues with updatedAt; if GitHub still does not answer after retries, give up on the repository."""
     try:
-        return [i["number"] for i in gh_json(["gh", "issue", "list", "--repo", repo, "--state", "open",
-                                              "--limit", "500", "--json", "number"])]
+        return gh_json(["gh", "issue", "list", "--repo", repo, "--state", "open",
+                        "--limit", "500", "--json", "number,updatedAt"])
     except (RuntimeError, ValueError) as ex:
         print(f"ERROR {repo}: cannot list issues ({str(ex)[:200]})", flush=True)
         sys.exit(1)
+
+
+def list_issues(repo):
+    """Open issue numbers."""
+    return [i["number"] for i in list_open_issues(repo)]
 
 
 def fetch(d, base_ref="origin/HEAD"):
@@ -252,6 +323,8 @@ def main():
     a.add_argument("--dir", help="local clone (default: from the [clones] configuration)")
     a.add_argument("-j", type=int, default=1, help="issues processed in parallel")
     a.add_argument("--day", help="run to complete (YYYY-MM-DD), today by default")
+    a.add_argument("--incremental", action="store_true",
+                   help="skip open issues whose issue and base branch HEAD have not changed since their last triage")
     a.add_argument("numbers", nargs="*", type=int, help="issue numbers (default: every open issue)")
     o = a.parse_args()
     d = os.path.expanduser(o.dir) if o.dir else config.clone_path(o.repo)
@@ -259,15 +332,35 @@ def main():
         a.error(f"no local clone at {d}")
     base_ref = _base_ref(o.repo)
     fetch(d, base_ref=base_ref)
+    cur_head, head_ts = repo_head(d, base_ref=base_ref)
+    if o.numbers:
+        numbers = o.numbers
+    elif o.incremental:
+        open_issues = list_open_issues(o.repo)
+        prev_map = latest_triage_records(config.runs_dir(), o.repo)
+        numbers, skipped = [], 0
+        for item in open_issues:
+            n, upd = item["number"], item.get("updatedAt", "")
+            prev = prev_map.get(n)
+            if prev and is_unchanged(prev[0], prev[1], prev[2], cur_head, head_ts, upd):
+                skipped += 1
+            else:
+                numbers.append(n)
+        if not numbers:
+            print(f"skip {o.repo}: {skipped} unchanged open issue(s)", flush=True)
+            return
+        if skipped:
+            print(f"incremental {o.repo}: skipping {skipped} unchanged, triaging {len(numbers)}", flush=True)
+    else:
+        numbers = list_issues(o.repo)
     warning = similar.refresh()   # if it fails, dossiers simply have no neighbours
     if warning:
         print(f"WARNING {warning}", flush=True)
-    numbers = o.numbers or list_issues(o.repo)
     out = config.runs_dir() / f"{o.day or date.today()}-{o.repo.replace('/', '_')}"
     out.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(o.j) as pool, open(out / "results.jsonl", "a") as f:
         def run(nums):
-            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref), nums):
+            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref, head=cur_head), nums):
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
                 f.flush()
                 print_line(res)

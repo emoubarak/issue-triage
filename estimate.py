@@ -110,6 +110,8 @@ def main(argv=None):
     a.add_argument("day", nargs="?", default=str(date.today()), help="triage run to read (default: today)")
     a.add_argument("--only", nargs="+", metavar="owner/name#n", help="estimate these issues only")
     a.add_argument("--out", help="JSONL file name inside runs_dir (default: effort-<day>.jsonl)")
+    a.add_argument("--incremental", action="store_true",
+                   help="reuse valid effort files already written for today's triage")
     o = a.parse_args(argv)
     runs = config.runs_dir()
     runs.mkdir(parents=True, exist_ok=True)
@@ -139,6 +141,17 @@ def main(argv=None):
                                               "estimated_at": time.time(), "reason": "nothing left to fix"}) + "\n")
                         out.flush()
                     continue
+                if o.incremental:
+                    eff_path = run / f"{result['n']}.effort.json"
+                    if eff_path.exists() and eff_path.stat().st_mtime >= path.stat().st_mtime:
+                        try:
+                            cached = json.loads(eff_path.read_text())
+                        except (OSError, ValueError):
+                            cached = None
+                        if isinstance(cached, dict) and "error" not in cached and "agent_ready" in cached:
+                            out.write(json.dumps(cached, ensure_ascii=False) + "\n")
+                            out.flush()
+                            continue
                 dossier = (run / f"{result['n']}.dossier.md").read_text()
                 estimate(repo, result, run, context(dossier, result, tests, cfg), out, failed)
         # second pass on transient errors: the last line of an issue wins

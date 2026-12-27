@@ -244,7 +244,8 @@ def main(argv=None):
         os.execv(sys.executable, [sys.executable, script, *argv[1:]])
     ap = argparse.ArgumentParser(prog=NAME, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
-    sub.add_parser("run", help="one full pass: triage, review queue, estimate (read only)")
+    run_p = sub.add_parser("run", help="one pass: incremental triage, review queue, estimate (read only)")
+    run_p.add_argument("--full", action="store_true", help="re-triage every open issue even when unchanged")
     for name, (_, text) in MODULES.items():
         sub.add_parser(name, help=text)
     add_common_verbs(sub)
@@ -252,7 +253,8 @@ def main(argv=None):
     code = run_common_verb(a)
     if code is not None:
         return code
-    os.execv("/usr/bin/env", ["env", "bash", os.path.join(CODE, "run.sh")])
+    run_args = ["--full"] if getattr(a, "full", False) else []
+    os.execv("/usr/bin/env", ["env", "bash", os.path.join(CODE, "run.sh"), *run_args])
 
 
 if __name__ == "__main__":
