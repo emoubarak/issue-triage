@@ -61,7 +61,7 @@ def collect(asked=()):
                      "tools": tools.capabilities(full, cfg),
                      "candidates": per.get(f, 0)}
     active = {k.lower() for k, v in out.items() if v.get("on")}
-    week, rejected, blocked = time.time() - 7 * 86400, 0, []
+    week, rejected, merged_week, merged_total, blocked, recent_merged = time.time() - 7 * 86400, 0, 0, 0, [], []
     for k, v in everything.items():
         if not isinstance(v, dict):
             continue
@@ -75,12 +75,28 @@ def collect(asked=()):
                     "status": st, "reason": str(reason).replace("\n", " ")[:180],
                     "when": v.get("when") or "", "url": f"https://github.com/{repo_k}/issues/{num_k}",
                 })
+        elif st == "merged":
+            merged_total += 1
+            if "#" in k and v.get("pr"):
+                repo_k, _, num_k = k.rpartition("#")
+                pr_url = str(v.get("pr") or "")
+                pr_m = re.search(r"/pull/(\d+)$", pr_url)
+                recent_merged.append({
+                    "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
+                    "pr_n": int(pr_m.group(1)) if pr_m else 0, "url": pr_url,
+                    "issue_url": f"https://github.com/{repo_k}/issues/{num_k}",
+                    "model": str(v.get("model") or ""), "review_model": str(v.get("review_model") or ""),
+                    "when": v.get("when") or "",
+                })
         try:
             when = datetime.fromisoformat(v.get("when") or "").timestamp()
         except ValueError:
             continue
-        rejected += when >= week and st == "rejected"
+        if when >= week:
+            rejected += st == "rejected"
+            merged_week += st == "merged"
     blocked.sort(key=lambda x: x["when"], reverse=True)
+    recent_merged.sort(key=lambda x: x["when"], reverse=True)
     lu = settings._choices().get("loop") or {}
     cfg_loop = settings.loop()
     ext_prs = sorted(external.records().values(), key=lambda x: x.get("reviewed_at") or "", reverse=True)[:20]
@@ -101,8 +117,10 @@ def collect(asked=()):
     return {"repos": out, "loop": {"last_run": last_run(), "candidates": len(ready),
                                    "candidate_list": [f"{e['repo']}#{e['n']}" for e in ready][:20],
                                    "blocked": blocked[:20],
+                                   "recent_merged": recent_merged[:20],
+                                   "merged_total": merged_total,
                                    "pr_reviews": pr_reviews,
-                                   "week": {"rejected": rejected}, "repos": sum(r["on"] for r in out.values()),
+                                   "week": {"rejected": rejected, "merged": merged_week}, "repos": sum(r["on"] for r in out.values()),
                                    "fix_chain": lu.get("fix_chain") or cfg_loop.get("fix_chain") or "",
                                    "review_first_chain": lu.get("review_first_chain") or cfg_loop.get("review_first_chain") or "",
                                    "review_second_chain": lu.get("review_second_chain") or cfg_loop.get("review_second_chain") or "",

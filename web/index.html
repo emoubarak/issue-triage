@@ -29,6 +29,7 @@
   --shadow: 0 2px 8px rgba(0,0,0,.35);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -168,9 +169,12 @@ function paint() {
 
   const lim = Number(L.frontier_daily_limit || 0);
   const used = Number(L.frontier_used_today || 0);
+  const mWeek = Number((L.week && L.week.merged) || 0);
+  const mTot = Number(L.merged_total || 0);
   $("#kpis").innerHTML = `
     <div class="kpi"><small>Active repos</small><strong>${L.repos ?? 0}</strong></div>
     <div class="kpi"><small>Open agent PRs</small><strong>${PRS.length}</strong></div>
+    <div class="kpi" title="Pull requests merged by the loop in the last 7 days (${mTot} total)"><small>Merged · 7d</small><strong style="color:${mWeek?'var(--ok)':'inherit'}">${mWeek}</strong><span class="muted" style="font-size:12px;margin-left:6px">${mTot} total</span></div>
     <div class="kpi"><small>Ready queue</small><strong>${L.candidates ?? 0}</strong></div>
     <div class="kpi"><small>Blocked / failed</small><strong style="color:${(L.blocked||[]).length?'var(--bad)':'inherit'}">${(L.blocked||[]).length}</strong></div>
     <div class="kpi"><small>Cloud runs today</small><strong>${lim ? `${used} / ${lim}` : `${used} (∞)`}</strong></div>
@@ -227,6 +231,32 @@ function paintActivity(L, PRS) {
     </div>`).join("") : `<p class="muted">No blocked tickets.</p>`
   }</div>`;
 
+  const fmtWhen = s => {
+    if (!s) return "";
+    const d = new Date(s);
+    return isNaN(d) ? esc(s) : d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  };
+  const merged = L.recent_merged || [];
+  const mergedRow = m => `<div class="item" style="padding:10px 14px">
+      <div class="row-sp">
+        <div class="row">
+          <span class="pill ok">Merged</span>
+          <a href="${esc(m.url)}" target="_blank" rel="noopener"><strong>${esc(m.repo)} #${m.pr_n || m.n}</strong></a>
+          ${m.n ? `<a class="muted" href="${esc(m.issue_url)}" target="_blank" rel="noopener">fixes #${m.n}</a>` : ""}
+        </div>
+        <div class="row">
+          ${m.model ? `<span class="pill pur">${esc(m.model)}</span>` : ""}
+          <span class="muted">${fmtWhen(m.when)}</span>
+        </div>
+      </div>
+    </div>`;
+  const mergedHtml = `<div class="box"><h2>Recently merged <span class="pill ok">${L.week?.merged ?? 0} · 7d</span> <span class="pill">${L.merged_total ?? merged.length} total</span></h2>${
+    merged.length
+      ? merged.slice(0, 6).map(mergedRow).join("")
+        + (merged.length > 6 ? `<details><summary>Show ${merged.length - 6} older merged PRs</summary><div style="margin-top:8px">${merged.slice(6).map(mergedRow).join("")}</div></details>` : "")
+      : `<p class="muted">No merged pull requests yet.</p>`
+  }</div>`;
+
   const cands = L.candidate_list || [];
   const candHtml = `<div class="box sticky"><h2>Ready queue <span class="pill acc">${L.candidates || 0}</span></h2>${
     cands.length ? cands.map(k => {
@@ -235,7 +265,7 @@ function paintActivity(L, PRS) {
     }).join("") : `<p class="muted">Queue is empty.</p>`
   }</div>`;
 
-  $("#view").innerHTML = `<div class="grid2"><div><div class="box"><h2>Open pull requests <span class="pill">${PRS.length}</span></h2>${prsHtml}</div>${extHtml}${blkHtml}</div><div>${candHtml}</div></div>`;
+  $("#view").innerHTML = `<div class="grid2"><div><div class="box"><h2>Open pull requests <span class="pill">${PRS.length}</span></h2>${prsHtml}</div>${mergedHtml}${extHtml}${blkHtml}</div><div>${candHtml}</div></div>`;
 }
 
 function paintProjects(R) {

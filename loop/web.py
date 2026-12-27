@@ -83,7 +83,18 @@ def _demo_data():
                  "url": "https://github.com/demo/mobile-app/issues/29"},
             ],
             "pr_reviews": {},
-            "week": {"rejected": 1},
+            "week": {"rejected": 1, "merged": 4},
+            "merged_total": 18,
+            "recent_merged": [
+                {"key": "demo/cli-tools#40", "repo": "demo/cli-tools", "n": 40, "pr_n": 41,
+                 "url": "https://github.com/demo/cli-tools/pull/41",
+                 "issue_url": "https://github.com/demo/cli-tools/issues/40",
+                 "model": "opencode-go/deepseek-v4.1-flash", "review_model": "opencode-go/glm-5.4", "when": now},
+                {"key": "demo/cli-tools#38", "repo": "demo/cli-tools", "n": 38, "pr_n": 39,
+                 "url": "https://github.com/demo/cli-tools/pull/39",
+                 "issue_url": "https://github.com/demo/cli-tools/issues/38",
+                 "model": "local:local-model", "review_model": "opencode-go/deepseek-v4.1-flash", "when": now},
+            ],
             "repos": 3,
             "fix_chain": "local:local-model, opencode-go/deepseek-v4.1-flash, opencode-go/muse-ember-1.1#high, openrouter/deepseek-flash-latest, agy:gemini-4-carbon-medium",
             "review_first_chain": "opencode-go/deepseek-v4.1-flash, openrouter/deepseek-flash-latest",
@@ -108,11 +119,11 @@ def _fetch_open_prs(pr_reviews):
     owners = config.load().get("github", {}).get("owners") or []
     if not owners:
         return []
-    q_owners = " ".join(f"user:{o}" for o in owners)
+    owner_args = [arg for o in owners for arg in ("--owner", o)]
     try:
         r = subprocess.run(
             ["gh", "search", "prs", "--state=open", f"--label={label}",
-             "--json", "repository,number,title,url,createdAt", "--limit", "30", "--", q_owners],
+             "--json", "repository,number,title,url,createdAt", "--limit", "30", *owner_args],
             capture_output=True, text=True, timeout=15,
         )
         if r.returncode != 0:

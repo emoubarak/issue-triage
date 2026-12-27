@@ -30,6 +30,33 @@ class WebUITest(unittest.TestCase):
         self.assertTrue(data["demo"])
         self.assertGreaterEqual(len(data["prs"]), 1)
         self.assertIn("demo/web-shop", data["repos"])
+        self.assertEqual(data["loop"]["week"]["merged"], 4)
+        self.assertEqual(data["loop"]["merged_total"], 18)
+        self.assertGreaterEqual(len(data["loop"]["recent_merged"]), 1)
+        self.assertIn("Merged · 7d", html)
+        self.assertIn("Recently merged", html)
+
+    def test_fetch_open_prs_uses_owner_flags(self):
+        from unittest import mock
+
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen["cmd"] = cmd
+            out = json.dumps([{"repository": {"nameWithOwner": "org/repo"}, "number": 7,
+                               "title": "Fix bug", "url": "https://github.com/org/repo/pull/7",
+                               "createdAt": "2026-12-27T12:00:00Z"}])
+            return mock.Mock(returncode=0, stdout=out)
+
+        with mock.patch("loop.web.config.load", return_value={"github": {"owners": ["org", "org2"]}}), \
+             mock.patch("loop.web.settings.loop", return_value={"label": "agent-local"}), \
+             mock.patch("loop.web.subprocess.run", side_effect=fake_run):
+            prs = web._fetch_open_prs({})
+        self.assertEqual(len(prs), 1)
+        self.assertEqual(prs[0]["repo"], "org/repo")
+        self.assertIn("--owner", seen["cmd"])
+        self.assertIn("org2", seen["cmd"])
+        self.assertNotIn("--", seen["cmd"])
 
     def test_post_endpoints_demo(self):
         for ep, payload in (("/api/repo", {"repo": "demo/web-shop", "mode": "pr-only"}),
