@@ -118,7 +118,11 @@ class RoutesTest(unittest.TestCase):
                 return "[]"
             return real_sh(cmd, *a, **kw)
 
-        with mock.patch("writes.allowed", return_value=True), \
+        with mock.patch.dict(os.environ, {
+                "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e.com",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e.com",
+             }), \
+             mock.patch("writes.allowed", return_value=True), \
              mock.patch("retry.sh", side_effect=stub_sh), \
              mock.patch("writes.push", side_effect=fake_push), \
              mock.patch("writes.label_create"), \

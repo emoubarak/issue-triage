@@ -274,7 +274,7 @@ def reconcile_blocked(repos, say, dry=False):
                 if not dry and num_k.isdigit():
                     if settings.loop().get("status_labels", False):
                         try:
-                            writes.issue_labels(repo_k, int(num_k), remove=("agent-wip", "agent-pr", "agent-blocked"))
+                            writes.issue_labels(repo_k, int(num_k), remove=("agent-wip", "agent-blocked"))
                         except Exception:
                             pass
                     if rec.get("code_repo") and rec["code_repo"] != repo_k and writes.allowed("close"):

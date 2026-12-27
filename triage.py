@@ -305,7 +305,10 @@ def is_unchanged(prev, prev_mtime, has_effort, cur_head, head_ts, cur_updated, c
 
 def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None):
     t0 = time.time()
-    t, shas, text, code_repo, code_head = build_dossier(repo, d, n, base_ref=base_ref, fetched=fetched)
+    built = build_dossier(repo, d, n, base_ref=base_ref, fetched=fetched)
+    t, shas, text = built[:3]
+    code_repo = built[3] if len(built) > 3 else repo
+    code_head = built[4] if len(built) > 4 else None
     used_head = code_head or head or repo_head(d, base_ref)[0]
     (out / f"{n}.dossier.md").write_text(text)
     v, usage, model = ask(SYSTEM, text)
