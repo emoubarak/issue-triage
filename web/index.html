@@ -236,7 +236,7 @@ function paintActivity(L, PRS) {
     }
     return "";
   };
-  const blkHtml = `<div class="box"><h2>Blocked / Failed <span class="pill ${blk.length?'bad':''}">${blk.length}</span></h2>${
+  const blkHtml = `<div class="box"><h2>Blocked / Failed <span class="pill ${blk.length?'bad':''}">${blk.length}</span>${L.skipped_blocked ? ` <span class="pill" title="Rejected/failed entries no longer eligible (wrong-repo, skip label, or not agent-ready)">${L.skipped_blocked} ineligible filtered</span>` : ""}</h2>${
     blk.length ? blk.map(b => `<div class="item">
       <div class="row-sp">
         <div class="row">

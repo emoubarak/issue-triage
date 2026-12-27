@@ -3,6 +3,7 @@ and the loop would fix and merge whatever it asks for. An unknown visibility ski
 import json
 import os
 import re
+import shlex
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -260,7 +261,7 @@ DEPLOYS = re.compile(r"deploy|pages|ftp|rsync|scp\b|ssh|wrangler|vercel|netlify|
 
 
 def guess_test(d):
-    """pytest through uv if the tests are written for it, else "" (the built-in runner of checks.py)."""
+    """Detect pytest (via uv) or vitest (via local node_modules symlink), else "" (built-in runner of checks.py)."""
     names = retry.sh(["git", "-C", d, "ls-files"]).splitlines()
     for f in [f for f in names if f.endswith(".py") and TEST.search(f) and "/node_modules/" not in f][:40]:
         try:
@@ -272,6 +273,18 @@ def guess_test(d):
             if "pyproject.toml" in names:
                 return "uv run --quiet --with pytest pytest -q" + target
             return "uv run --quiet --no-project --with pytest python -m pytest -q" + target
+    pkg = Path(d) / "package.json"
+    vitest_mjs = Path(d) / "node_modules" / "vitest" / "vitest.mjs"
+    if "package.json" in names and pkg.is_file() and vitest_mjs.is_file():
+        try:
+            script = str((json.loads(pkg.read_text()).get("scripts") or {}).get("test") or "").strip()
+        except (OSError, ValueError):
+            script = ""
+        m = re.fullmatch(r"vitest(?:\s+run)?(?:\s+(.+))?", script)
+        if m:
+            extra = f" {m.group(1).strip()}" if m.group(1) and m.group(1).strip() else ""
+            nm = shlex.quote(str(Path(d) / "node_modules"))
+            return f"[ -e node_modules ] || ln -s {nm} node_modules && node node_modules/vitest/vitest.mjs run{extra}"
     return ""
 
 

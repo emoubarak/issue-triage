@@ -62,7 +62,7 @@ def collect(asked=()):
                      "candidates": per.get(f, 0)}
     active = {k.lower() for k, v in out.items() if v.get("on")}
     ests = state.estimates()
-    week, rejected, merged_week, merged_total, blocked, recent_merged = time.time() - 7 * 86400, 0, 0, 0, [], []
+    week, rejected, merged_week, merged_total, blocked, skipped_blocked, recent_merged = time.time() - 7 * 86400, 0, 0, 0, [], 0, []
     for k, v in everything.items():
         if not isinstance(v, dict):
             continue
@@ -73,16 +73,19 @@ def collect(asked=()):
                 reason = (v.get("reasons") or [v.get("detail") or v.get("abandon") or ""])[0]
                 est = ests.get((repo_k, int(num_k))) if num_k.isdigit() else None
                 eligible = est is None or state.is_eligible_estimate(est, repo_k)
-                nxt_ts = state.next_retry_at(v) if eligible else None
-                blocked.append({
-                    "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
-                    "status": st, "reason": str(reason).replace("\n", " ")[:180],
-                    "when": v.get("when") or "", "url": f"https://github.com/{repo_k}/issues/{num_k}",
-                    "auto_retries": int(v.get("auto_retries") or 0),
-                    "retry_max": int(settings.loop().get("retry_max_cycles") or 0),
-                    "next_retry": datetime.fromtimestamp(nxt_ts).isoformat(timespec="minutes") if nxt_ts else None,
-                    "escalated": bool(v.get("escalated")),
-                })
+                if not eligible and not v.get("escalated"):
+                    skipped_blocked += 1
+                else:
+                    nxt_ts = state.next_retry_at(v) if eligible else None
+                    blocked.append({
+                        "key": k, "repo": repo_k, "n": int(num_k) if num_k.isdigit() else 0,
+                        "status": st, "reason": str(reason).replace("\n", " ")[:180],
+                        "when": v.get("when") or "", "url": f"https://github.com/{repo_k}/issues/{num_k}",
+                        "auto_retries": int(v.get("auto_retries") or 0),
+                        "retry_max": int(settings.loop().get("retry_max_cycles") or 0),
+                        "next_retry": datetime.fromtimestamp(nxt_ts).astimezone().isoformat(timespec="minutes") if nxt_ts else None,
+                        "escalated": bool(v.get("escalated")),
+                    })
         elif st == "merged":
             merged_total += 1
             if "#" in k and v.get("pr"):
@@ -125,6 +128,7 @@ def collect(asked=()):
     return {"repos": out, "loop": {"last_run": last_run(), "candidates": len(ready),
                                    "candidate_list": [f"{e['repo']}#{e['n']}" for e in ready][:20],
                                    "blocked": blocked[:20],
+                                   "skipped_blocked": skipped_blocked,
                                    "recent_merged": recent_merged[:20],
                                    "merged_total": merged_total,
                                    "pr_reviews": pr_reviews,

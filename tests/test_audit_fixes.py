@@ -133,6 +133,91 @@ class AuditFixesTest(unittest.TestCase):
                                    {"baseRefName": "develop", "labels": [], "commits": []}, "", measured, {})
         self.assertEqual(ok_dev["hold"], [])
 
+    def test_guess_test_detects_vitest_and_replay_keeps_node_modules(self):
+        from loop import checks
+        repo = Path(self.tmp.name) / "web"
+        (repo / "node_modules" / "vitest").mkdir(parents=True)
+        (repo / "node_modules" / "vitest" / "vitest.mjs").write_text("")
+        (repo / "package.json").write_text(json.dumps({"scripts": {"test": "vitest run --dir src"}}))
+        with mock.patch("retry.sh", return_value="package.json\nsrc/app.test.ts\n"):
+            cmd = settings.guess_test(str(repo))
+        self.assertIn("node_modules/vitest/vitest.mjs run --dir src", cmd)
+        self.assertIn(f"{repo}/node_modules", cmd)
+
+        seen = {}
+
+        def fake_shell(command, work, limit):
+            seen["cmd"] = command
+            return 0, ""
+
+        with mock.patch("loop.checks.clone_at", return_value=("/tmp/clone-1", "")), \
+             mock.patch("loop.checks.run_shell", side_effect=fake_shell), \
+             mock.patch("loop.checks.shutil.rmtree"):
+            checks.replay(str(repo), "HEAD", "", f"{cmd} && cat {repo}/cfg", limit=10)
+        self.assertIn(f"{repo}/node_modules", seen["cmd"])
+        self.assertIn("/tmp/clone-1/cfg", seen["cmd"])
+
+    def test_reconcile_blocked_clears_replaced_issues(self):
+        state.save("o/app#27", {"status": "rejected", "when": "2026-11-24T17:03"})
+        state.save("o/app#28", {"status": "rejected", "when": "2026-12-20T10:00",
+                                "issue_created_at": "2026-12-19T10:00:00Z"})
+        state.save("o/app#29", {"status": "rejected", "when": "2026-12-20T10:00",
+                                "issue_created_at": "2026-12-19T10:00:00Z"})
+        issues = [
+            {"number": 27, "createdAt": "2026-12-24T05:44:38Z", "title": "New issue"},
+            {"number": 28, "createdAt": "2026-12-22T08:00:00Z", "title": "Recreated issue"},
+            {"number": 29, "createdAt": "2026-12-19T10:00:00Z", "title": "Same issue"},
+        ]
+        logs = []
+        with mock.patch("retry.sh", return_value=json.dumps(issues)):
+            retired = loop_run.reconcile_blocked({"o/app": {}}, logs.append, dry=False)
+        self.assertEqual(retired, ["o/app#27 (issue replaced)", "o/app#28 (issue replaced)"])
+        st = state.load()
+        self.assertNotIn("o/app#27", st)
+        self.assertNotIn("o/app#28", st)
+        self.assertIn("o/app#29", st)
+
+    def test_status_filters_ineligible_blocked_and_sets_tz_on_next_retry(self):
+        from datetime import datetime, timedelta
+        from loop import status
+        self.cfg.write_text(
+            '[output]\nruns_dir = "runs"\n'
+            '[loop]\nskip_labels = ["content"]\nretry_cooldown_hours = 24\nretry_max_cycles = 3\n'
+        )
+        config.load.cache_clear()
+        when_ok = (datetime.now() - timedelta(hours=2)).isoformat(timespec="minutes")
+        state.save("o/app#1", {"status": "rejected", "when": when_ok, "reasons": ["no change"]})
+        state.save("o/app#2", {"status": "rejected", "when": when_ok, "reasons": ["wrong"]})
+        state.save("o/app#3", {"status": "rejected", "when": when_ok, "auto_retries": 3, "escalated": True, "reasons": ["hard"]})
+        ests = {
+            ("o/app", 1): {"repo": "o/app", "n": 1, "agent_ready": True, "labels": []},
+            ("o/app", 2): {"repo": "o/app", "n": 2, "agent_ready": False, "wrong_repo": True, "labels": ["wrong-repo"]},
+            ("o/app", 3): {"repo": "o/app", "n": 3, "agent_ready": False, "labels": []},
+        }
+        with mock.patch.object(settings, "repositories", return_value={"o/app": {"private": True}}), \
+             mock.patch.object(state, "estimates", return_value=ests):
+            out = status.collect()
+        keys = [b["key"] for b in out["loop"]["blocked"]]
+        self.assertEqual(keys, ["o/app#1", "o/app#3"])
+        self.assertEqual(out["loop"]["skipped_blocked"], 1)
+        nxt = next(b["next_retry"] for b in out["loop"]["blocked"] if b["key"] == "o/app#1")
+        self.assertIsNotNone(nxt)
+        self.assertIsNotNone(datetime.fromisoformat(nxt).tzinfo)
+
+    def test_reload_argv_replaces_duration(self):
+        self.assertEqual(
+            loop_run._reload_argv(["--continuous", "--duration", "6h", "--max-open", "10"], 7200),
+            ["--continuous", "--duration", "120m", "--max-open", "10"],
+        )
+        self.assertEqual(
+            loop_run._reload_argv(["--continuous", "--duration=6h"], 120),
+            ["--continuous", "--duration=5m"],
+        )
+        self.assertEqual(
+            loop_run._reload_argv(["--continuous"], 3600),
+            ["--continuous", "--duration", "60m"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

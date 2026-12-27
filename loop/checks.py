@@ -172,7 +172,8 @@ def replay(d, rev, patch, test, limit=900, full=False):
     try:
         if error:
             return None, error
-        code, out = run_shell(test.replace(d, tmp), tmp, limit)
+        code, out = run_shell(re.sub(re.escape(d) + r"(?!/node_modules\b)", lambda _: tmp, test) if d else test,
+                              tmp, limit)
         return code, out if full else out[-2000:]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

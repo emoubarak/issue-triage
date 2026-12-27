@@ -296,22 +296,40 @@ def reconcile_blocked(repos, say, dry=False):
     for repo, items in by_repo.items():
         try:
             raw = retry.sh(["gh", "issue", "list", "--repo", repo, "--state", "open",
-                            "--limit", "200", "--json", "number"], check=True)
-            open_nums = {int(x["number"]) for x in json.loads(raw or "[]") if "number" in x}
+                            "--limit", "200", "--json", "number,createdAt,title"], check=True)
+            open_map = {int(x["number"]): x for x in json.loads(raw or "[]") if "number" in x}
         except (RuntimeError, ValueError, OSError):
             continue
-        truncated = len(open_nums) >= 200
+        truncated = len(open_map) >= 200
         for key, num, rec in items:
-            if num in open_nums:
-                continue
-            if truncated:
+            info = open_map.get(num)
+            if info is None and truncated:
                 try:
-                    info = json.loads(retry.sh(["gh", "issue", "view", str(num), "--repo", repo, "--json", "state"],
-                                               check=True) or "{}")
-                    if info.get("state") == "OPEN":
-                        continue
+                    fetched = json.loads(retry.sh(["gh", "issue", "view", str(num), "--repo", repo,
+                                                   "--json", "state,createdAt,title"], check=True) or "{}")
+                    if fetched.get("state") == "OPEN":
+                        info = fetched
                 except (RuntimeError, ValueError, OSError):
                     continue
+            if info is not None:
+                created_at = str(info.get("createdAt") or "")
+                recorded_created = str(rec.get("issue_created_at") or "")
+                replaced = bool(recorded_created and created_at and recorded_created != created_at)
+                if not replaced and created_at and (rec.get("when") or rec.get("abandoned_at")):
+                    try:
+                        created_ts = datetime.fromisoformat(created_at.replace("Z", "+00:00")).timestamp()
+                        when_ts = datetime.fromisoformat(str(rec.get("when") or rec.get("abandoned_at"))).timestamp()
+                        replaced = created_ts > when_ts + 60
+                    except ValueError:
+                        replaced = False
+                if replaced:
+                    if not dry:
+                        with state.locked("loop-state.json.lock"):
+                            cur = state.load()
+                            cur.pop(key, None)
+                            state.write_json(state.path(), cur)
+                    retired.append(f"{key} (issue replaced)")
+                continue
             state.save(key, {**rec, "status": "already_closed",
                              "retired_at": datetime.now().isoformat(timespec="minutes")}, dry)
             if not dry and settings.loop().get("status_labels", False):
@@ -438,10 +456,52 @@ def _alert_and_repair(reason, dry=False):
             pass
 
 
+def _git_head():
+    root = Path(__file__).resolve().parent.parent
+    try:
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _can_reload():
+    root = Path(__file__).resolve().parent.parent
+    try:
+        r = subprocess.run([sys.executable, "-c", "import loop.run"], cwd=str(root),
+                           capture_output=True, text=True, timeout=15)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _reload_argv(argv, remaining_s):
+    """Copy argv replacing/appending --duration with the remaining minutes (minimum 5m)."""
+    dur = f"{max(5, int(remaining_s // 60))}m"
+    out, i, replaced = [], 0, False
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--duration" and i + 1 < len(argv):
+            out.extend(["--duration", dur])
+            i += 2
+            replaced = True
+        elif tok.startswith("--duration="):
+            out.append(f"--duration={dur}")
+            i += 1
+            replaced = True
+        else:
+            out.append(tok)
+            i += 1
+    if not replaced:
+        out.extend(["--duration", dur])
+    return out
+
+
 def continuous(repos, o):
     """Exit 0: nothing to do, ceiling reached, time up, rejections. 1: real failure (3 persistent errors), then no run
-    for six hours."""
+    for six hours. Returns ('reload', remaining_s) when the engine commit changed and can safely re-exec."""
     began, end = time.time(), time.time() + o.duration
+    start_head = _git_head()
     stop_file = config.runs_dir() / "loop-stopped.json"
     stopped = settings.read_json(stop_file, {})
     if float(stopped.get("until") or 0) > time.time():
@@ -472,6 +532,13 @@ def continuous(repos, o):
             print("busy lock held: waiting", flush=True)
             sleep(600)
             continue
+        cur_head = _git_head() if start_head else ""
+        if cur_head and cur_head != start_head and left() >= 300:
+            if _can_reload():
+                report.say(f"- {datetime.now():%H:%M} code updated ({start_head[:7]} -> {cur_head[:7]}): reloading")
+                return ("reload", left())
+            report.say(f"- {datetime.now():%H:%M} code updated ({start_head[:7]} -> {cur_head[:7]}) but import check failed: staying on running code")
+            start_head = cur_head
         if not o.no_entry and time.time() - last_entry >= o.entry_every * 60:
             if why := not_ready():
                 print(f"entry deferred (local GPU busy: {why}); continuing with ready candidates", flush=True)
@@ -695,6 +762,7 @@ def main(argv=None):
     a.add_argument("--no-review", action="store_true")
     o = a.parse_args(argv)
     config.runs_dir().mkdir(parents=True, exist_ok=True)
+    reload_left = None
     with open(config.runs_dir() / "loop.lock", "a") as lock:      # also what the state migration checks
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -708,11 +776,18 @@ def main(argv=None):
         if not o.continuous:
             return one_pass(repos, o)
         try:
-            return continuous(repos, o)
+            res = continuous(repos, o)
         except Exception as ex:
             (config.runs_dir() / "loop-stopped.json").write_text(
                 json.dumps({"until": time.time() + PAUSE_AFTER_FAILURE, "reason": f"crash: {ex!r}"[:300]}))
             raise
+        if isinstance(res, tuple) and res[0] == "reload":
+            reload_left = res[1]
+        else:
+            return res
+    if reload_left is not None:
+        new_argv = _reload_argv(sys.argv[1:] if argv is None else list(argv), reload_left)
+        os.execv(sys.executable, [sys.executable, sys.argv[0], *new_argv])
 
 
 if __name__ == "__main__":

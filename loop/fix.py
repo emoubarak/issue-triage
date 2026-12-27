@@ -161,6 +161,10 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
     repo, n = e["repo"], e["n"]
     cfg = repos[repo]
     d = settings.clone_of(repo, cfg)
+    if not cfg.get("test") and not cfg.get("tests") and Path(d).is_dir():
+        guessed = settings.guess_test(d)
+        if guessed:
+            cfg = {**cfg, "test": guessed}
     target_branch = settings.base_branch(repo, cfg)
     base_ref = f"origin/{target_branch}" if target_branch else "origin/HEAD"
     test, scope = checks.test_command(cfg, e.get("files") or [])
@@ -176,8 +180,10 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
     res, step = {**kept, "version": state.VERSION}, "ticket"
     _set_issue_tag(repo, n, dry, add=("agent-wip",), remove=("agent-blocked",))
     try:
-        t = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json", "title,body,state"],
+        t = json.loads(retry.sh(["gh", "issue", "view", str(n), "--repo", repo, "--json", "title,body,state,createdAt"],
                                 check=True))
+        if t.get("createdAt"):
+            res["issue_created_at"] = t["createdAt"]
         if t["state"] != "OPEN":
             _set_issue_tag(repo, n, dry, remove=("agent-wip",))
             return {"status": "already_closed", "version": state.VERSION}
