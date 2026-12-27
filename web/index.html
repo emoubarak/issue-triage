@@ -473,6 +473,9 @@ document.addEventListener("change", async e => {
 });
 
 load();
+setInterval(() => {
+  if (document.visibilityState === "visible" && TAB === "activity") load(false);
+}, 30000);
 </script>
 </body>
 </html>
