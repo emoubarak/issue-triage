@@ -77,6 +77,19 @@ textarea { width: 100%; min-height: 58px; resize: vertical; font-family: ui-mono
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 .field { margin-bottom: 14px; }
 .field label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.chain-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.chain-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.chain-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.chain-steps { display: flex; flex-direction: column; gap: 8px; }
+.step-row { display: grid; grid-template-columns: 28px 104px minmax(0, 1fr) auto; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; }
+@media (max-width: 680px) { .step-row { grid-template-columns: 24px minmax(0, 1fr) auto; } .step-row .prov { display: none; } }
+.step-idx { width: 24px; height: 24px; border-radius: 999px; background: var(--accent-b); color: var(--accent); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.step-row select { width: 100%; min-width: 0; }
+.step-acts { display: flex; gap: 4px; }
+.ibtn { border: 1px solid var(--line); background: var(--card); color: var(--fg); width: 28px; height: 28px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; padding: 0; }
+.ibtn:hover { border-color: var(--accent); color: var(--accent); }
+.ibtn.del:hover { border-color: var(--bad); color: var(--bad); }
+.ibtn:disabled { opacity: .35; cursor: default; }
 .sticky { position: sticky; top: 16px; }
 .toast { position: fixed; bottom: 18px; right: 18px; background: var(--fg); color: var(--bg); padding: 9px 14px; border-radius: 9px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .toast.show { opacity: 1; }
@@ -261,16 +274,84 @@ function paintProjects(R) {
   </div>`;
 }
 
+const MODEL_GROUPS = [
+  ["Local GPU", [
+    ["local:local-model", "Local default (llama-swap)"],
+  ]],
+  ["OpenCode Go", [
+    ["opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
+    ["opencode-go/muse-ember-1.1#high", "Muse Ember 1.1 (high)"],
+    ["opencode-go/glm-5.4", "GLM 5.4"],
+  ]],
+  ["OpenRouter", [
+    ["openrouter/deepseek-flash-latest", "DeepSeek Flash Latest"],
+    ["openrouter/muse-ember-1.1-vertex#high", "Muse Ember 1.1 Vertex (high)"],
+  ]],
+  ["Antigravity", [
+    ["agy:gemini-4-hydrogen-low", "Gemini 4 Hydrogen (low)"],
+    ["agy:gemini-4-carbon-medium", "Gemini 4 Carbon (medium)"],
+    ["agy:gemini-4-neon-high", "Gemini 4 Neon (high)"],
+  ]],
+];
+const ALL_MODELS = new Set(MODEL_GROUPS.flatMap(([, items]) => items.map(([v]) => v)));
+const CHAINS_DRAFT = { fix_chain: null, review_first_chain: null, review_second_chain: null };
+
+function providerBadge(v) {
+  if (v.startsWith("local:")) return `<span class="pill ok prov">Local GPU</span>`;
+  if (v.startsWith("opencode-go/")) return `<span class="pill acc prov">OpenCode Go</span>`;
+  if (v.startsWith("openrouter/")) return `<span class="pill pur prov">OpenRouter</span>`;
+  if (v.startsWith("agy:")) return `<span class="pill warn prov">Antigravity</span>`;
+  return `<span class="pill prov">Custom</span>`;
+}
+
+function modelSelect(chainKey, idx, val) {
+  const extra = val && !ALL_MODELS.has(val) ? `<optgroup label="Custom"><option value="${esc(val)}" selected>${esc(val)}</option></optgroup>` : "";
+  return `<select data-csel="${chainKey}" data-idx="${idx}" aria-label="Model step ${idx + 1}">${extra}${
+    MODEL_GROUPS.map(([grp, items]) => `<optgroup label="${esc(grp)}">${
+      items.map(([v, lbl]) => `<option value="${esc(v)}" ${v === val ? "selected" : ""}>${esc(lbl)}</option>`).join("")
+    }</optgroup>`).join("")
+  }</select>`;
+}
+
+function chainList(L, key) {
+  if (!Array.isArray(CHAINS_DRAFT[key])) {
+    CHAINS_DRAFT[key] = String(L[key] || "").split(",").map(s => s.trim()).filter(Boolean);
+  }
+  return CHAINS_DRAFT[key];
+}
+
 function paintModels(L) {
-  const presets = ["local:local-model", "opencode-go/deepseek-v4.1-flash", "opencode-go/muse-ember-1.1#high", "opencode-go/glm-5.4", "openrouter/deepseek-flash-latest", "openrouter/muse-ember-1.1-vertex#high", "agy:gemini-4-carbon-medium"];
-  const chips = target => `<div class="chips">${presets.map(m => `<button type="button" class="chip" data-add-to="${target}" data-val="${esc(m)}">+ ${esc(m)}</button>`).join("")}</div>`;
+  const defs = [
+    ["fix_chain", "Fix chain", "Difficulty 1-2 start local; 3-4 go straight to cloud fallback"],
+    ["review_first_chain", "Review — 1st pass", "Blind code & symbol verification before merge"],
+    ["review_second_chain", "Review — 2nd pass", "Escalations, large diffs & sensitive safeguards"],
+  ];
+  const cards = defs.map(([key, title, sub]) => {
+    const items = chainList(L, key);
+    return `<div class="chain-card">
+      <div class="chain-head">
+        <div><h3>${esc(title)}</h3><div class="muted">${esc(sub)}</div></div>
+        <button type="button" class="btn" data-cadd="${key}">+ Add fallback</button>
+      </div>
+      <div class="chain-steps">
+        ${items.length ? items.map((v, i) => `<div class="step-row">
+          <span class="step-idx">${i + 1}</span>
+          ${providerBadge(v)}
+          ${modelSelect(key, i, v)}
+          <div class="step-acts">
+            <button type="button" class="ibtn" data-cmove="${key}" data-idx="${i}" data-dir="-1" title="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="ibtn" data-cmove="${key}" data-idx="${i}" data-dir="1" title="Move down" ${i === items.length - 1 ? "disabled" : ""}>↓</button>
+            <button type="button" class="ibtn del" data-cdel="${key}" data-idx="${i}" title="Remove">×</button>
+          </div>
+        </div>`).join("") : `<p class="muted" style="margin:4px 0">No model configured — click “+ Add fallback”.</p>`}
+      </div>
+    </div>`;
+  }).join("");
+
   $("#view").innerHTML = `<div class="gridm">
     <div class="box">
-      <h2>Ordered fallback chains</h2>
-      <div class="field"><label for="cFix">Fix chain (difficulty 1-2 start local; 3-4 go straight to cloud)</label><textarea id="cFix">${esc(L.fix_chain||"")}</textarea>${chips("cFix")}</div>
-      <div class="field"><label for="cR1">Review 1st pass chain</label><textarea id="cR1">${esc(L.review_first_chain||"")}</textarea>${chips("cR1")}</div>
-      <div class="field"><label for="cR2">Review 2nd pass chain (escalations &amp; safeguards)</label><textarea id="cR2">${esc(L.review_second_chain||"")}</textarea>${chips("cR2")}</div>
-      <button class="btn pri" id="saveChains">Save chains</button>
+      <div class="row-sp" style="margin-bottom:14px"><h2 style="margin:0">Ordered fallback chains</h2><button class="btn pri" id="saveChains">Save changes</button></div>
+      ${cards}
     </div>
     <div class="box sticky">
       <h2>Guardrails</h2>
@@ -287,12 +368,23 @@ document.addEventListener("click", async e => {
   if (tab) { TAB = tab.dataset.tab; history.replaceState(null, "", "#" + TAB); paint(); return; }
   const mf = e.target.closest("[data-mf]");
   if (mf) { MODE_F = mf.dataset.mf; paint(); return; }
-  const add = e.target.closest("[data-add-to]");
-  if (add) {
-    const ta = $("#" + add.dataset.addTo), v = add.dataset.val;
-    const cur = ta.value.split(",").map(s => s.trim()).filter(Boolean);
-    if (!cur.includes(v)) { cur.push(v); ta.value = cur.join(", "); }
+  const cadd = e.target.closest("[data-cadd]");
+  if (cadd && DATA) {
+    const key = cadd.dataset.cadd, list = chainList(DATA.loop || {}, key);
+    const next = [...ALL_MODELS].find(m => !list.includes(m)) || "opencode-go/deepseek-v4.1-flash";
+    list.push(next); paint(); return;
+  }
+  const cmove = e.target.closest("[data-cmove]");
+  if (cmove && DATA) {
+    const key = cmove.dataset.cmove, i = Number(cmove.dataset.idx), d = Number(cmove.dataset.dir);
+    const list = chainList(DATA.loop || {}, key), j = i + d;
+    if (j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; paint(); }
     return;
+  }
+  const cdel = e.target.closest("[data-cdel]");
+  if (cdel && DATA) {
+    const key = cdel.dataset.cdel, i = Number(cdel.dataset.idx);
+    chainList(DATA.loop || {}, key).splice(i, 1); paint(); return;
   }
   const ret = e.target.closest("[data-retry]");
   if (ret) {
@@ -300,12 +392,16 @@ document.addEventListener("click", async e => {
     catch (err) { toast(err.message); }
     return;
   }
-  if (e.target.id === "saveChains") {
+  if (e.target.id === "saveChains" && DATA) {
+    const L = DATA.loop || {};
     try {
       await api("/api/chains", {
-        fix_chain: $("#cFix").value, review_first_chain: $("#cR1").value,
-        review_second_chain: $("#cR2").value, frontier_daily_limit: Number($("#cLim").value || 0),
+        fix_chain: chainList(L, "fix_chain").join(", "),
+        review_first_chain: chainList(L, "review_first_chain").join(", "),
+        review_second_chain: chainList(L, "review_second_chain").join(", "),
+        frontier_daily_limit: Number($("#cLim")?.value || 0),
       });
+      CHAINS_DRAFT.fix_chain = CHAINS_DRAFT.review_first_chain = CHAINS_DRAFT.review_second_chain = null;
       toast("Chains saved"); load(true);
     } catch (err) { toast(err.message); }
   }
@@ -318,6 +414,12 @@ document.addEventListener("click", async e => {
 
 document.addEventListener("input", e => { if (e.target.id === "rq") { Q = e.target.value.toLowerCase(); paint(); } });
 document.addEventListener("change", async e => {
+  if (e.target.dataset.csel && DATA) {
+    const key = e.target.dataset.csel, i = Number(e.target.dataset.idx);
+    chainList(DATA.loop || {}, key)[i] = e.target.value;
+    paint();
+    return;
+  }
   const row = e.target.closest("[data-repo]");
   if (!row || !e.target.dataset.act) return;
   const repo = row.dataset.repo, act = e.target.dataset.act;
