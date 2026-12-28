@@ -3,7 +3,7 @@
    `<repo>/graphify-out/graph.json` is present.
 2. UI / visual verification (`shots` / custom `ui_check_cmd`): runs headless layout/console checks when a diff touches
    frontend files and the repository defines `ui_url` or `ui_check_cmd`.
-3. Staging browser verification (`browser-agents` / Jev): read-only check on a configured `staging_url` using the
+3. Staging browser verification (`browsie`): read-only check on a configured `staging_url` using the
    project's linked browser profile (`ui.agents[repo]` in choices_file or `browser_profile` in repo config).
 
 All integrations are strictly optional, read-only toward external systems, and degrade silently when not configured.
