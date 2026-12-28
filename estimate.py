@@ -10,7 +10,9 @@ import argparse
 import json
 import re
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -55,8 +57,24 @@ def repo_tools(d, base_ref="origin/HEAD"):
     return tests, cfg
 
 
+def compact_dossier(dossier, max_chars=16000):
+    """Keep issue text, identifiers and open PRs intact; drop large commit diffs when over max_chars."""
+    if len(dossier) <= max_chars:
+        return dossier
+    sections = dossier.split("\n## ")
+    kept = [sections[0]]
+    for sec in sections[1:]:
+        if sec.startswith(("Commit ", "Indirect commit ")):
+            lines = sec.splitlines()
+            kept.append("\n".join(lines[:3]) + ("\n[diff omitted]" if len(lines) > 3 else ""))
+        else:
+            kept.append(sec)
+    out = "\n## ".join(kept)
+    return out[:max_chars] if len(out) > max_chars else out
+
+
 def context(dossier, result, tests, cfg):
-    return (f"{dossier}\n\n# Audit verdict\n{json.dumps(result['verdict'], ensure_ascii=False)}\n\n"
+    return (f"{compact_dossier(dossier)}\n\n# Audit verdict\n{json.dumps(result['verdict'], ensure_ascii=False)}\n\n"
             f"# Test files of the repository\n" + ("\n".join(tests) or "none") +
             f"\n# Configuration files at the root: {', '.join(cfg) or 'none'}")
 
@@ -78,14 +96,38 @@ def skip_label(ctx):
     return next((x for x in config.load()["loop"]["skip_labels"] if x in labels), "")
 
 
-def estimate(repo, result, run, ctx, out, failed, code_repo=None):
+def estimate(repo, result, run, ctx, out, failed, code_repo=None, lock=None):
     n, model = result["n"], ""
+    skipped = skip_label(ctx)
+    if skipped:
+        e = {"repo": repo, "n": n, "title": result["title"], "verdict": result["verdict"]["verdict"],
+             "labels": issue_labels(ctx), "estimated_at": time.time(), "model": "",
+             "agent_ready": False, "reason": f"label {skipped}"}
+        if code_repo and code_repo != repo:
+            e["code_repo"] = code_repo
+        (run / f"{n}.effort.json").write_text(json.dumps(e, ensure_ascii=False, indent=1))
+        line = json.dumps(e, ensure_ascii=False) + "\n"
+        msg = f"{repo}#{n} skipped (label {skipped}) {result['title'][:60]}"
+        if lock:
+            with lock:
+                out.write(line)
+                out.flush()
+                print(msg, flush=True)
+        else:
+            out.write(line)
+            out.flush()
+            print(msg, flush=True)
+        return
     try:
         e, _, model = ask(SYSTEM, ctx, 1200)
     except Exception as ex:
         e = {"error": str(ex)[:200], "transient": retry.transient(ex)}
         if e["transient"] and failed is not None:
-            failed.append((repo, result, run, ctx, out, None, code_repo))
+            if lock:
+                with lock:
+                    failed.append((repo, result, run, ctx, out, None, code_repo))
+            else:
+                failed.append((repo, result, run, ctx, out, None, code_repo))
     e.update({"repo": repo, "n": n, "title": result["title"], "verdict": result["verdict"]["verdict"],
               "labels": issue_labels(ctx), "estimated_at": time.time(), "model": model})
     if code_repo and code_repo != repo:
@@ -98,14 +140,18 @@ def estimate(repo, result, run, ctx, out, failed, code_repo=None):
                 writes.issue_labels(repo, n, add=("wrong-repo",))
             except Exception:
                 pass
-    skipped = skip_label(ctx)
-    if skipped:
-        e.update({"agent_ready": False, "reason": f"label {skipped}"})
     (run / f"{n}.effort.json").write_text(json.dumps(e, ensure_ascii=False, indent=1))
-    out.write(json.dumps(e, ensure_ascii=False) + "\n")
-    out.flush()
-    print(f"{repo}#{n} difficulty={e.get('difficulty')} agent_ready={e.get('agent_ready')} {result['title'][:60]}",
-          flush=True)
+    line = json.dumps(e, ensure_ascii=False) + "\n"
+    msg = f"{repo}#{n} difficulty={e.get('difficulty')} agent_ready={e.get('agent_ready')} {result['title'][:60]}"
+    if lock:
+        with lock:
+            out.write(line)
+            out.flush()
+            print(msg, flush=True)
+    else:
+        out.write(line)
+        out.flush()
+        print(msg, flush=True)
 
 
 def main(argv=None):
@@ -114,6 +160,7 @@ def main(argv=None):
     a.add_argument("--only", nargs="+", metavar="owner/name#n", help="estimate these issues only")
     a.add_argument("--repo", metavar="owner/name", help="estimate this repository only (appends to the effort file)")
     a.add_argument("--out", help="JSONL file name inside runs_dir (default: effort-<day>.jsonl)")
+    a.add_argument("-j", "--jobs", type=int, default=1, help="issues estimated in parallel")
     a.add_argument("--incremental", action="store_true",
                    help="reuse valid effort files already written for today's triage")
     o = a.parse_args(argv)
@@ -133,6 +180,8 @@ def main(argv=None):
         return tools_cache[target_repo]
 
     append_mode = bool(o.only or o.repo)
+    lock = threading.Lock()
+    work = []
     # --only / --repo append so per-repo streaming does not erase earlier repos of the same day
     with open(runs / (o.out or f"effort-{o.day}.jsonl"), "a" if append_mode else "w") as out:
         for run in sorted(p for p in runs.glob(f"{o.day}-*") if p.is_dir()):
@@ -169,7 +218,13 @@ def main(argv=None):
                 dossier = (run / f"{result['n']}.dossier.md").read_text()
                 code_repo = result.get("code_repo") or config.route_target(repo, issue_labels(dossier))
                 tests, cfg = tools_for(code_repo)
-                estimate(repo, result, run, context(dossier, result, tests, cfg), out, failed, code_repo=code_repo)
+                work.append((repo, result, run, context(dossier, result, tests, cfg), out, failed, code_repo))
+        if o.jobs > 1 and len(work) > 1:
+            with ThreadPoolExecutor(o.jobs) as pool:
+                list(pool.map(lambda item: estimate(*item, lock=lock), work))
+        else:
+            for item in work:
+                estimate(*item)
         # second pass on transient errors: the last line of an issue wins
         if failed and retry.services_ready(300):
             print(f"second pass: {len(failed)} issue(s) with a transient error", flush=True)

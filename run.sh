@@ -16,8 +16,8 @@ main() {
   # Each repository is estimated right after its triage so newly ready tickets enter the fix loop immediately.
   while read -r repo dir; do
     [[ -z $repo || $repo == \#* ]] && continue
-    if python3 triage.py "${inc_args[@]}" --repo "$repo" --dir "$dir" --day "$day" </dev/null; then
-      python3 estimate.py "${inc_args[@]}" --repo "$repo" "$day" </dev/null || echo "ERROR $repo: not estimated"
+    if python3 triage.py -j 2 "${inc_args[@]}" --repo "$repo" --dir "$dir" --day "$day" </dev/null; then
+      python3 estimate.py -j 2 "${inc_args[@]}" --repo "$repo" "$day" </dev/null || echo "ERROR $repo: not estimated"
     else
       failed+=("$repo $dir")
     fi
@@ -25,8 +25,8 @@ main() {
   for entry in ${failed[@]+"${failed[@]}"}; do
     read -r repo dir <<<"$entry"
     echo "retrying $repo"
-    if python3 triage.py "${inc_args[@]}" --repo "$repo" --dir "$dir" --day "$day" </dev/null; then
-      python3 estimate.py "${inc_args[@]}" --repo "$repo" "$day" </dev/null || echo "ERROR $repo: not estimated"
+    if python3 triage.py -j 2 "${inc_args[@]}" --repo "$repo" --dir "$dir" --day "$day" </dev/null; then
+      python3 estimate.py -j 2 "${inc_args[@]}" --repo "$repo" "$day" </dev/null || echo "ERROR $repo: not estimated"
     else
       echo "ERROR $repo: not triaged"
     fi

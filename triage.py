@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -78,25 +79,51 @@ def _base_ref(repo):
     return f"origin/{branch}" if branch else "origin/HEAD"
 
 
-def resolve_target(repo, d, labels, base_ref="origin/HEAD", fetched=None):
+def resolve_target(repo, d, labels, base_ref="origin/HEAD", fetched=None, lock=None):
     """(code_repo, code_dir, code_base_ref) using [routes] when the target clone exists locally."""
     target = config.route_target(repo, labels)
     if target != repo:
         target_dir = config.clone_path(target)
         if os.path.isdir(target_dir):
             target_base = _base_ref(target)
-            if fetched is not None and target not in fetched:
-                fetch(target_dir, base_ref=target_base)
-                fetched.add(target)
+            if fetched is not None:
+                if lock:
+                    with lock:
+                        need = target not in fetched
+                        if need:
+                            fetch(target_dir, base_ref=target_base)
+                            fetched.add(target)
+                elif target not in fetched:
+                    fetch(target_dir, base_ref=target_base)
+                    fetched.add(target)
             return target, target_dir, target_base
     return repo, d, base_ref
 
 
-def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None):
+def _cached(cache, lock, key, fn):
+    if cache is None:
+        return fn()
+    if lock:
+        with lock:
+            if key in cache:
+                return cache[key]
+    elif key in cache:
+        return cache[key]
+    val = fn()
+    if lock:
+        with lock:
+            cache.setdefault(key, val)
+            return cache[key]
+    cache[key] = val
+    return val
+
+
+def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None, repo_cache=None, lock=None):
     """(issue, related commit hashes, dossier text, code_repo, code_head). Indirect commit hashes end with '*'."""
     t = gh_json(["gh", "issue", "view", str(n), "--repo", repo, "--json",
                  "number,title,body,comments,createdAt,updatedAt,labels"])
-    code_repo, code_dir, code_base = resolve_target(repo, d, t.get("labels") or [], base_ref=base_ref, fetched=fetched)
+    code_repo, code_dir, code_base = resolve_target(repo, d, t.get("labels") or [], base_ref=base_ref,
+                                                    fetched=fetched, lock=lock)
     code_head = repo_head(code_dir, base_ref=code_base)[0]
     routed_note = f"\nTarget repository: {code_repo}" if code_repo != repo else ""
     parts = [f"# Issue #{n}: {t['title']}\nCreated {t['createdAt'][:10]}, updated {t['updatedAt'][:10]}, "
@@ -117,7 +144,8 @@ def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None):
     text = (t["body"] or "") + "\n".join(c["body"] for c in t["comments"])
     idents = set(re.findall(r"`([A-Za-z_][\w./:-]{3,60})`", text))
     lines = []
-    files = sh(["git", "ls-tree", "-r", "--name-only", code_base], code_dir).splitlines()
+    files = _cached(repo_cache, lock, ("files", code_dir, code_base),
+                    lambda: sh(["git", "ls-tree", "-r", "--name-only", code_base], code_dir).splitlines())
     for i in sorted(idents)[:25]:
         if "/" in i or re.search(r"\.[a-z]{1,5}$", i):  # looks like a path: search the tree, not the contents
             name = i.lstrip("./~")
@@ -141,8 +169,9 @@ def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None):
         parts.append(f"## Indirect commit {s} (does not cite #{n}, touches {count[s]} identifier(s) of the issue)\n"
                      f"{show(s)}")
     shas = shas + [f"{s}*" for s in indirect]
-    prs = gh_json(["gh", "pr", "list", "--repo", code_repo, "--state", "open", "--limit", "30",
-                   "--json", "number,title,headRefName,createdAt"])   # a failed listing is not "no pull request"
+    prs = _cached(repo_cache, lock, ("prs", code_repo),
+                  lambda: gh_json(["gh", "pr", "list", "--repo", code_repo, "--state", "open", "--limit", "30",
+                                   "--json", "number,title,headRefName,createdAt"]))   # a failed listing is not "no pull request"
     parts.append("## Pull requests still open (an open one linked to the issue means it is not fixed)\n" +
                  ("\n".join(f"- #{p['number']} {p['title']} (branch {p['headRefName']}, {p['createdAt'][:10]})"
                             for p in prs) or "none"))
@@ -303,9 +332,9 @@ def is_unchanged(prev, prev_mtime, has_effort, cur_head, head_ts, cur_updated, c
     return head_ts <= prev_mtime - 60 and upd_ts <= prev_mtime - 60
 
 
-def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None):
+def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None, repo_cache=None, lock=None):
     t0 = time.time()
-    built = build_dossier(repo, d, n, base_ref=base_ref, fetched=fetched)
+    built = build_dossier(repo, d, n, base_ref=base_ref, fetched=fetched, repo_cache=repo_cache, lock=lock)
     t, shas, text = built[:3]
     code_repo = built[3] if len(built) > 3 else repo
     code_head = built[4] if len(built) > 4 else None
@@ -329,9 +358,10 @@ def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=Non
     return res
 
 
-def _safe(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None):
+def _safe(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=None, repo_cache=None, lock=None):
     try:
-        return triage_issue(repo, d, n, out, base_ref=base_ref, head=head, fetched=fetched)
+        return triage_issue(repo, d, n, out, base_ref=base_ref, head=head, fetched=fetched,
+                            repo_cache=repo_cache, lock=lock)
     except Exception as ex:
         return {"n": n, "error": str(ex)[:300], "transient": retry.transient(ex)}
 
@@ -419,9 +449,12 @@ def main():
         print(f"WARNING {warning}", flush=True)
     out = config.runs_dir() / f"{o.day or date.today()}-{o.repo.replace('/', '_')}"
     out.mkdir(parents=True, exist_ok=True)
+    cache_lock = threading.Lock()
+    repo_cache = {}
     with ThreadPoolExecutor(o.j) as pool, open(out / "results.jsonl", "a") as f:
         def run(nums):
-            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref, head=cur_head, fetched=fetched),
+            for res in pool.map(lambda n: _safe(o.repo, d, n, out, base_ref=base_ref, head=cur_head,
+                                              fetched=fetched, repo_cache=repo_cache, lock=cache_lock),
                                 nums):
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
                 f.flush()
