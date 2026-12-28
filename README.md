@@ -18,7 +18,7 @@
   <a href="#use">Use</a>
 </p>
 
-<img src="docs/demo.gif" alt="issue-triage web UI walkthrough: Activity, Projects, and Models & Guardrails" width="100%">
+<img src="docs/demo.gif" alt="issue-triage web UI walkthrough: Activity, Projects, and Models" width="100%">
 
 </div>
 

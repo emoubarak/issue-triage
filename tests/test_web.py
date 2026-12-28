@@ -24,16 +24,31 @@ class WebUITest(unittest.TestCase):
     def test_index_and_status_demo(self):
         html = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/").read().decode("utf-8")
         self.assertIn("Agent Loop", html)
-        self.assertIn("Models &amp; Guardrails", html)
+        self.assertIn(">Models</button>", html)
         data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/status").read().decode("utf-8"))
         self.assertTrue(data["demo"])
         self.assertGreaterEqual(len(data["prs"]), 1)
         self.assertIn("demo/web-shop", data["repos"])
+        self.assertTrue(data["repos"]["demo/web-shop"]["tools"]["ui_check"])
         self.assertEqual(data["loop"]["week"]["merged"], 4)
         self.assertEqual(data["loop"]["merged_total"], 18)
         self.assertGreaterEqual(len(data["loop"]["recent_merged"]), 1)
-        self.assertIn("Merged · 7d", html)
+        self.assertIn("Merged 7d", html)
+        self.assertIn("in 7 days", html)
         self.assertIn("Recently merged", html)
+
+    def test_index_neutral_controls_and_accessibility(self):
+        html = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/").read().decode("utf-8")
+        self.assertNotIn("<select", html.lower())
+        self.assertNotIn("—", html)
+        self.assertIn('"listbox"', html)
+        self.assertIn('aria-haspopup="listbox"', html)
+        self.assertIn("ArrowDown", html)
+        self.assertIn("Escape", html)
+        self.assertIn("prefers-reduced-motion", html)
+        self.assertIn(":focus-visible", html)
+        self.assertIn("@media (pointer:coarse)", html)
+        self.assertIn("in-hub", html)
 
     def test_fetch_open_prs_uses_owner_flags(self):
         from unittest import mock

@@ -5,3 +5,5 @@ __pycache__/
 
 # your settings and data, never committed to this repository
 /instance/
+
+node_modules/

@@ -34,22 +34,22 @@ def _demo_data():
             "demo/web-shop": {
                 "on": True, "reason": None, "locked": False, "mode": "pr-only", "base_branch": "develop",
                 "ready_only": True, "max_open": 2, "test": True, "private": True, "candidates": 2,
-                "tools": {"graphify": True, "ui": True, "browser": True},
+                "tools": {"graphify": True, "ui_check": True, "browser_profile": "demo", "staging_url": ""},
             },
             "demo/cli-tools": {
                 "on": True, "reason": None, "locked": False, "mode": "auto-merge", "base_branch": "",
                 "ready_only": False, "max_open": 3, "test": True, "private": False, "candidates": 3,
-                "tools": {"graphify": True, "ui": False, "browser": False},
+                "tools": {"graphify": True, "ui_check": False, "browser_profile": "", "staging_url": ""},
             },
             "demo/mobile-app": {
                 "on": True, "reason": None, "locked": False, "mode": "pr-only", "base_branch": "staging",
                 "ready_only": True, "max_open": 1, "test": True, "private": True, "candidates": 1,
-                "tools": {"graphify": False, "ui": True, "browser": False},
+                "tools": {"graphify": False, "ui_check": True, "browser_profile": "", "staging_url": ""},
             },
             "demo/legacy-site": {
                 "on": False, "reason": "off", "locked": False, "mode": "off", "base_branch": "",
                 "ready_only": False, "max_open": 1, "test": False, "private": True, "candidates": 0,
-                "tools": {"graphify": False, "ui": False, "browser": False},
+                "tools": {"graphify": False, "ui_check": False, "browser_profile": "", "staging_url": ""},
             },
         },
         "prs": [

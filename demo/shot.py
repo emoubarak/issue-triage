@@ -62,7 +62,7 @@ def main():
             for _ in range(4):
                 subprocess.run(
                     [browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
-                     "--hide-scrollbars", "--window-size=1280,800", "--force-dark-mode",
+                     "--hide-scrollbars", "--window-size=1280,900", "--virtual-time-budget=2500", "--force-dark-mode",
                      f"--screenshot={out}", base + frag],
                     check=True, timeout=25, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
