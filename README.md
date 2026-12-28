@@ -130,7 +130,7 @@ python3 similar.py "Export fails on empty cart"   # semantic duplicate search (o
 
 ## Works with
 
-- Optional integrations (all off by default): [agentdesk](https://github.com/emoubarak/agentdesk) (`#loop` tab), [local-inference](https://github.com/emoubarak/local-inference) (GPU gate), [browser-agents](https://github.com/emoubarak/browser-agents) (read-only staging checks), and `graphify` (code-graph context).
+- Optional integrations (all off by default): [agentdesk](https://github.com/emoubarak/agentdesk) (`#loop` tab), [local-inference](https://github.com/emoubarak/local-inference) (GPU gate), [browsie](https://github.com/emoubarak/browsie) (read-only staging checks), and `graphify` (code-graph context).
 
 ## Requirements
 

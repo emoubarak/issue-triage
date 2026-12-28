@@ -384,7 +384,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
         body = (f"{pr_header}{settings.loop()['signature']} ({model}), **to be reviewed before merging**.\n\n"
                 f"- Test: `{test}`: passes\n- Proof: {proven['detail']}\n"
                 + (f"- UI check: {ui_res['detail']}\n" if ui_res.get("ran") else "")
-                + (f"- Staging check (browser-agents): {stg_res['detail']}\n" if stg_res.get("ran") else "")
+                + (f"- Staging check (browsie): {stg_res['detail']}\n" if stg_res.get("ran") else "")
                 + f"- Guardrails: no existing test weakened, no generated file, {checks.code_lines(diff)} lines of code "
                 f"({len(diff.splitlines())} diff lines)\n" +
                 (f"- Suite already red on the base: {res['red_base']}\n" if res.get("red_base") else "") +

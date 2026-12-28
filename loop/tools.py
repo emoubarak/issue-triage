@@ -121,7 +121,7 @@ def staging_url(repo, cfg=None):
 
 
 def staging_verify(repo, cfg, title):
-    """Read-only check on a configured staging_url using browser-agents (`[loop.browser] admin_cmd`).
+    """Read-only check on a configured staging_url using browsie (`[loop.browser] admin_cmd`).
     Never runs without an explicit staging_url and profile, and never performs write actions."""
     url = staging_url(repo, cfg)
     prof = browser_profile(repo, cfg)
@@ -136,7 +136,7 @@ def staging_verify(repo, cfg, title):
                              capture_output=True, text=True, timeout=30)
         m = re.search(r"\b(\d+)\b", add.stdout or "")
         if add.returncode != 0 or not m:
-            return {"ran": False, "ok": True, "detail": "could not create browser-agents task", "output": add.stderr[-300:]}
+            return {"ran": False, "ok": True, "detail": "could not create browsie task", "output": add.stderr[-300:]}
         tid = m.group(1)
         try:
             rd = subprocess.run([exe, "read", tid, url, "--text-chars", "1500"],
@@ -144,12 +144,12 @@ def staging_verify(repo, cfg, title):
             out = (rd.stdout + "\n" + rd.stderr).strip()
             ok = rd.returncode == 0
             return {"ran": True, "ok": ok,
-                    "detail": f"browser-agents ({prof}) read {url}: {'ok' if ok else 'failed'}",
+                    "detail": f"browsie ({prof}) read {url}: {'ok' if ok else 'failed'}",
                     "output": out[-1200:]}
         finally:
             subprocess.run([exe, "task", "set", tid, "termine"], capture_output=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as ex:
-        return {"ran": True, "ok": False, "detail": f"browser-agents error: {ex}", "output": ""}
+        return {"ran": True, "ok": False, "detail": f"browsie error: {ex}", "output": ""}
 
 
 def capabilities(repo, cfg=None):
