@@ -65,6 +65,9 @@ class WebUITest(unittest.TestCase):
         def fake_run(cmd, **kwargs):
             if cmd[:2] == ["gh", "api"]:
                 return mock.Mock(returncode=0, stdout="renamed-owner\n")
+            if cmd[:3] == ["gh", "pr", "view"]:
+                return mock.Mock(returncode=0, stdout=json.dumps({"statusCheckRollup": [
+                    {"__typename": "CheckRun", "name": "check", "status": "COMPLETED", "conclusion": "FAILURE"}]}))
             seen["cmd"] = cmd
             out = json.dumps([{"repository": {"nameWithOwner": "org/repo"}, "number": 7,
                                "title": "Fix bug", "url": "https://github.com/org/repo/pull/7",
@@ -74,13 +77,25 @@ class WebUITest(unittest.TestCase):
         with mock.patch("loop.web.config.load", return_value={"github": {"owners": ["org", "org2"]}}), \
              mock.patch("loop.web.settings.loop", return_value={"label": "agent-local"}), \
              mock.patch("loop.web.subprocess.run", side_effect=fake_run):
-            prs = web._fetch_open_prs({})
+            prs = web._fetch_open_prs({"https://github.com/org/repo/pull/7": {"measured_green": True}})
         self.assertEqual(len(prs), 1)
         self.assertEqual(prs[0]["repo"], "org/repo")
+        self.assertEqual(prs[0]["ci"], "failed")
         self.assertIn("--owner", seen["cmd"])
         self.assertIn("org2", seen["cmd"])
         self.assertIn("renamed-owner", seen["cmd"])
         self.assertNotIn("--", seen["cmd"])
+
+    def test_ci_state_reads_github_rollup(self):
+        self.assertEqual(web.ci_state([]), "none")
+        self.assertEqual(web.ci_state(None), "unknown")
+        ok = [{"status": "COMPLETED", "conclusion": "SUCCESS"},
+              {"status": "COMPLETED", "conclusion": "SKIPPED"}]
+        self.assertEqual(web.ci_state(ok), "ok")
+        self.assertEqual(web.ci_state(ok + [{"status": "IN_PROGRESS"}]), "running")
+        self.assertEqual(web.ci_state(ok + [{"status": "COMPLETED", "conclusion": "FAILURE"}]), "failed")
+        self.assertEqual(web.ci_state([{"state": "PENDING"}]), "running")
+        self.assertEqual(web.ci_state([{"state": "SUCCESS"}, {"state": "ERROR"}]), "failed")
 
     def test_post_endpoints_demo(self):
         for ep, payload in (("/api/repo", {"repo": "demo/web-shop", "mode": "pr-only"}),

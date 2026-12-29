@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -125,6 +126,55 @@ def _current_login():
     return login if login and re.fullmatch(r"[A-Za-z0-9-]+", login) else ""
 
 
+CI_PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
+CI_OK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+
+
+def ci_state(rollup):
+    """GitHub check rollup state: ok, failed, running, none (unknown when unreadable)."""
+    if not isinstance(rollup, list):
+        return "unknown"
+    if not rollup:
+        return "none"
+    failed = running = False
+    for c in rollup:
+        if not isinstance(c, dict):
+            continue
+        status = str(c.get("status") or "").upper()
+        conclusion = str(c.get("conclusion") or "").upper()
+        state = str(c.get("state") or "").upper()
+        if state in CI_PENDING or status in CI_PENDING:
+            running = True
+        elif conclusion:
+            if conclusion not in CI_OK:
+                failed = True
+        elif state:
+            if state not in CI_OK:
+                failed = True
+        elif status and status != "COMPLETED":
+            running = True
+    if failed:
+        return "failed"
+    if running:
+        return "running"
+    return "ok"
+
+
+def _pr_ci(url):
+    """GitHub CI state of one pull request, read live (not the local test replay)."""
+    if not url:
+        return "unknown"
+    try:
+        r = subprocess.run(["gh", "pr", "view", url, "--json", "statusCheckRollup"],
+                           capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            return "unknown"
+        data = json.loads(r.stdout or "{}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "unknown"
+    return ci_state(data.get("statusCheckRollup") if isinstance(data, dict) else None)
+
+
 def _fetch_open_prs(pr_reviews):
     """Best-effort list of open pull requests labelled by the loop via `gh search prs`."""
     label = settings.loop().get("label") or "agent-local"
@@ -146,15 +196,18 @@ def _fetch_open_prs(pr_reviews):
         rows = json.loads(r.stdout or "[]")
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
+    urls = [row.get("url") or "" for row in rows]
+    with ThreadPoolExecutor(max_workers=min(8, len(urls) or 1)) as pool:
+        states = list(pool.map(_pr_ci, urls))
     out = []
-    for row in rows:
+    for row, ci in zip(rows, states):
         repo = (row.get("repository") or {}).get("nameWithOwner") or ""
         url = row.get("url") or ""
         rev = pr_reviews.get(url) or {}
         out.append({
             "repo": repo, "n": row.get("number"), "title": row.get("title") or "",
             "url": url, "created": row.get("createdAt") or "",
-            "ci": "ok" if rev.get("measured_green") else "none",
+            "ci": ci,
             "model": rev.get("reviewer") or "",
             "review": rev if (rev.get("verdict") or rev.get("reviewer")) else None,
         })

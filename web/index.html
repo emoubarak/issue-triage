@@ -779,13 +779,15 @@ function blockedPanel(blocked, skipped) {
 function prPanel(PRS) {
   const rows = PRS.length ? PRS.map(p => {
     const rev = p.review || null;
-    const ciOk = p.ci === "ok";
+    const ci = { ok: ["ok", "ok", "CI green"], failed: ["danger", "danger", "CI failed"],
+                 running: ["warn", "warn", "CI running"], none: ["", "", "No CI"],
+                 unknown: ["", "", "CI unknown"] }[p.ci] || ["", "", "CI unknown"];
     const v = rev && rev.verdict ? rev.verdict : "";
     const tone = verdictTone(v);
     const dot = tone === "ok" ? "ok" : tone === "danger" ? "danger" : tone === "warn" ? "warn" : "";
     return `<article class="row">
       <div class="rrow">
-        <span class="state${ciOk ? " ok" : ""}"><span class="dot${ciOk ? " ok" : ""}"></span>${ciOk ? "CI green" : "CI not green"}</span>
+        <span class="state${ci[0] ? " " + ci[0] : ""}"><span class="dot${ci[1] ? " " + ci[1] : ""}"></span>${ci[2]}</span>
         <a class="lnk strong" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title || "Untitled pull request")}</a>
         <span class="rmeta">${esc(p.repo || "")} #${esc(p.n ?? "")}</span>
       </div>
