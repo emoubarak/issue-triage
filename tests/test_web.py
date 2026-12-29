@@ -85,6 +85,56 @@ class WebUITest(unittest.TestCase):
             res = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
             self.assertTrue(res["ok"])
 
+    def test_mutate_choices_bumps_shared_rev(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            choices = Path(tmp) / "data.json"
+            choices.write_text(json.dumps({"rev": 41, "ui": {"theme": "dark"}, "notes": {"a": "b"}}), encoding="utf-8")
+            with mock.patch("loop.web._choices_path", return_value=choices):
+                web._mutate_choices(lambda lp: lp.update({"on": ["org/repo"]}))
+            saved = json.loads(choices.read_text(encoding="utf-8"))
+            self.assertEqual(saved["rev"], 42)
+            self.assertEqual(saved["ui"]["theme"], "dark")
+            self.assertEqual(saved["ui"]["loop"]["on"], ["org/repo"])
+            self.assertEqual(saved["notes"], {"a": "b"})
+
+    def test_continuous_refreshes_repositories_live(self):
+        import argparse
+        from unittest import mock
+        from loop import run as loop_run
+
+        repos = {"org/old": {"dir": "/tmp/old", "test": "", "private": True}}
+        calls = []
+
+        def fake_refresh():
+            calls.append(1)
+            return {"org/old": {"dir": "/tmp/old", "test": "", "private": True},
+                    "org/public-opted": {"dir": "/tmp/pub", "test": "", "private": False}}
+
+        seen_repos = {}
+
+        def fake_candidates(_everything, current_repos):
+            seen_repos.update(current_repos)
+            return []
+
+        opts = argparse.Namespace(duration=1, max_open=5, entry_every=60, gap=1, dry=True, no_entry=True, no_review=True)
+        with mock.patch("loop.run.paused", side_effect=["", "done"]), \
+             mock.patch("loop.run._git_head", return_value=""), \
+             mock.patch("loop.run.close_done", return_value=[]), \
+             mock.patch("loop.run.reconcile_blocked", return_value=[]), \
+             mock.patch("loop.run.ci_watch.check_all", return_value=None), \
+             mock.patch("loop.run.open_count", return_value=0), \
+             mock.patch("loop.run.state.load", return_value={}), \
+             mock.patch("loop.run.state.candidates", side_effect=fake_candidates), \
+             mock.patch("loop.run.write_summary"):
+            code = loop_run.continuous(repos, opts, refresh_repos=fake_refresh)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("org/public-opted", seen_repos)
+
 
 if __name__ == "__main__":
     unittest.main()

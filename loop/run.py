@@ -508,7 +508,7 @@ def _reload_argv(argv, remaining_s):
     return out
 
 
-def continuous(repos, o):
+def continuous(repos, o, refresh_repos=None):
     """Exit 0: nothing to do, ceiling reached, time up, rejections. 1: real failure (3 persistent errors), then no run
     for six hours. Returns ('reload', remaining_s) when the engine commit changed and can safely re-exec."""
     began, end = time.time(), time.time() + o.duration
@@ -539,6 +539,14 @@ def continuous(repos, o):
         if why := paused():
             print(f"stop: {why}", flush=True)
             break
+        if refresh_repos is not None:
+            try:
+                fresh = refresh_repos()
+                if isinstance(fresh, dict):
+                    repos.clear()
+                    repos.update(fresh)
+            except Exception as ex:      # noqa: BLE001  keep last known repo list on transient error
+                print(f"repository refresh failed: {ex!r}", flush=True)
         cur_head = _git_head() if start_head else ""
         if cur_head and cur_head != start_head and left() >= 300:
             if _can_reload():
@@ -780,13 +788,13 @@ def main(argv=None):
             print("another run of the loop is in progress")
             return 0
         repos = settings.repositories()
-        if not repos:
+        if not repos and not o.continuous:
             print(f"no private repository listed in {settings.files()[0]}")
             return 0
         if not o.continuous:
             return one_pass(repos, o)
         try:
-            res = continuous(repos, o)
+            res = continuous(repos, o, refresh_repos=settings.repositories)
         except Exception as ex:
             (config.runs_dir() / "loop-stopped.json").write_text(
                 json.dumps({"until": time.time() + PAUSE_AFTER_FAILURE, "reason": f"crash: {ex!r}"[:300]}))

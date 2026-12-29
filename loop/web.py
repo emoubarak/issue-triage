@@ -203,6 +203,8 @@ def _mutate_choices(fn):
     ui = doc.setdefault("ui", {})
     loop = ui.setdefault("loop", {})
     fn(loop)
+    if isinstance(doc.get("rev"), int) and not isinstance(doc.get("rev"), bool):
+        doc["rev"] = doc["rev"] + 1
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(p)
