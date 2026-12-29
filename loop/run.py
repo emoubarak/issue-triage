@@ -193,13 +193,13 @@ def close_done(repos, say, dry):
 
 
 def open_count(repos):
-    """Open pull requests of the loop waiting for review (go-labelled ones aside); None if GitHub does not answer."""
+    """Open pull requests of the loop waiting for review (go-labelled and deferred ones aside); None if GitHub does not answer."""
     total = 0
     for repo in repos:
         if settings.hidden(repo) or repo.lower() in settings.never():
             continue
         try:
-            total += sum(1 for p in review.open_prs(repo) if not review.labelled(p, settings.loop()["go_label"]))
+            total += len(review.waiting_prs(review.open_prs(repo)))
         except (RuntimeError, ValueError):
             return None
     return total
@@ -445,7 +445,7 @@ def _alert_and_repair(reason, dry=False):
     msg = f"[issue-triage] Loop anomaly: {reason}\nLog: {report_path}"
     try:
         from loop import external
-        external._notify_telegram(msg)
+        external.notify_telegram(msg)
     except Exception:
         pass
     cmd = settings.loop().get("repair_command") or []
@@ -619,7 +619,7 @@ def continuous(repos, o, refresh_repos=None):
             if not cap:
                 return True
             try:
-                return len(review.open_prs(target)) < cap
+                return len(review.waiting_prs(review.open_prs(target), ignore_go=False)) < cap
             except (RuntimeError, ValueError):
                 return False
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
+import engine
 import triage
 from loop import agent, fix, review, run, settings, state
 from test_loop import BROKEN, FIXED, TEST, World, git
@@ -252,13 +253,48 @@ class Reviews(World):
 
     def test_failed_reviews_are_counted_then_escalated_limits_are_not(self):
         self.opened(self.failing("429 usage limit"))
-        self.assertEqual(self.passes()["first_failures"], 0)
+        with mock.patch.object(review, "_notify"):
+            self.assertEqual(self.passes()["first_failures"], 0)
         review.records_file().unlink()
+        review.health_file().unlink(missing_ok=True)
         config.load()["loop"]["review"]["first"] = self.failing("broken")
         self.assertEqual(self.passes()["first_failures"], 1)
         review.keep(URL, {**review.records()[URL], "after": 0})
         self.passes()
         self.assertEqual(self.ticket_status(), "needs_go")      # no second reviewer: a human
+
+    def test_usage_limit_waits_for_reset_and_alerts_once(self):
+        self.opened(self.failing("Individual quota reached. Resets in 45h54m2s"))
+        now = time.time()
+        with mock.patch.object(review, "_notify") as notify:
+            rec = self.passes()
+            self.assertEqual(rec.get("first_failures"), 0)
+            self.assertGreaterEqual(rec.get("after"), now + 45 * 3600 + 54 * 60 + 2 + engine.RESET_MARGIN - 2)
+            self.assertEqual(notify.call_count, 1)
+            self.assertIn("usage limit", notify.call_args.args[0])
+            config.load()["loop"]["review"]["first"] = self.failing("must not run")
+            again = self.passes()
+            self.assertEqual(again.get("after"), rec.get("after"))
+            self.assertEqual(notify.call_count, 1)
+
+    def test_ten_prs_deferred_for_24h_alert_and_do_not_block_the_ceiling(self):
+        self.opened(self.failing("Individual quota reached. Resets in 45h54m2s"))
+        world = json.loads((self.tmp / "world.json").read_text())
+        base = next(p for p in world["prs"] if p["state"] == "OPEN")
+        for i in range(2, 11):
+            world["prs"].append({**base, "url": f"https://github.com/acme/shop/pull/{i}"})
+        (self.tmp / "world.json").write_text(json.dumps(world))
+        now = time.time()
+        with mock.patch.object(review, "_notify") as notify:
+            self.passes()
+            self.assertEqual(notify.call_count, 1)
+            self.assertEqual(run.open_count(settings.repositories()), 0)
+            with mock.patch("time.time", return_value=now + 24 * 3600):
+                self.assertEqual(run.open_count(settings.repositories()), 0)
+                self.passes()
+            self.assertEqual(notify.call_count, 1)
+        with mock.patch("time.time", return_value=now + 46 * 3600):
+            self.assertEqual(run.open_count(settings.repositories()), 10)
 
     def test_fallback_reviewer(self):
         self.opened({**self.failing("429 usage limit"), "fallback": self.reviewer()})

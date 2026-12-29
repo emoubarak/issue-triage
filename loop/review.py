@@ -28,6 +28,7 @@ from loop import chain, checks, sandbox, settings, state  # noqa: E402
 MARK = "<!-- issue-triage review -->"
 TRIES_MAX = 2        # failed reviews of the same head before escalating (usage limits do not count)
 RETRY_AFTER = 3600
+ALERT_AFTER = 2 * 3600   # no review succeeded for this long while the reviewer is limited: alert once
 FIRST_VERDICTS = ("merge", "changes", "human")
 SECOND_VERDICTS = ("merge", "changes", "abandon")
 FIELDS = ("number,url,title,body,state,headRefOid,headRefName,baseRefName,comments,reviews,commits,mergeable,"
@@ -134,6 +135,109 @@ def records_file():
 
 def records():
     return settings.read_json(records_file(), {})
+
+
+def health_file():
+    return config.runs_dir() / "review-health.json"
+
+
+def health():
+    return settings.read_json(health_file(), {})
+
+
+def _save_health(data):
+    config.runs_dir().mkdir(parents=True, exist_ok=True)
+    state.write_json(health_file(), data)
+
+
+def reviewer_limit(now=None):
+    """Epoch until which the reviewer chain is known to be rate-limited, 0 if none."""
+    until = float(health().get("limit_until") or 0)
+    return until if until > (time.time() if now is None else now) else 0
+
+
+def _notify(text):
+    from loop import external
+    external.notify_telegram(text)
+
+
+def note_success(now=None):
+    """A review went through: the reviewer works and no limit applies any more."""
+    now = time.time() if now is None else now
+    with state.locked("review-health.json.lock"):
+        h = health()
+        h["last_ok"] = now
+        for k in ("limit_until", "limit_since", "limit_message", "limit_prs", "alerted_until", "alerted_since"):
+            h.pop(k, None)
+        _save_health(h)
+
+
+def maybe_alert(waiting=0, now=None):
+    """Alert once when the reviewer limit is prolonged or no review succeeded for ALERT_AFTER."""
+    now = time.time() if now is None else now
+    with state.locked("review-health.json.lock"):
+        h = health()
+        until = float(h.get("limit_until") or 0)
+        since_limit = float(h.get("limit_since") or 0)
+        if until <= now or (since_limit and float(h.get("alerted_since") or 0) == since_limit):
+            return False
+        since = float(h.get("last_ok") or since_limit)
+        prolonged = until - now >= ALERT_AFTER or (since > 0 and now - since >= ALERT_AFTER)
+        if not prolonged:
+            return False
+        prs = int(waiting or h.get("limit_prs") or 0)
+        msg = (f"[issue-triage] Reviewer usage limit until "
+               f"{datetime.fromtimestamp(until).isoformat(timespec='minutes')} "
+               f"({(until - now) / 3600:.1f} h): {h.get('limit_message', '')[:200]}")
+        if prs:
+            msg += f" — {prs} PR(s) deferred from the open-PR ceiling"
+        try:
+            _notify(msg)
+        except Exception:  # noqa: BLE001  an unreachable alert channel never stops the loop
+            pass
+        h["alerted_until"] = until
+        h["alerted_since"] = since_limit
+        _save_health(h)
+        return True
+
+
+def note_limit(until, message, waiting=0, now=None):
+    """Remember a reviewer usage limit, defer reviews until it lifts, and alert if it is prolonged."""
+    now = time.time() if now is None else now
+    until = max(float(until or 0), now + 1)
+    with state.locked("review-health.json.lock"):
+        h = health()
+        old = float(h.get("limit_until") or 0)
+        if not h.get("limit_since"):
+            h["limit_since"] = now
+        if old <= now:
+            h["limit_prs"] = int(waiting or 0)
+        else:
+            h["limit_prs"] = max(int(h.get("limit_prs") or 0), int(waiting or 0))
+        h["limit_until"] = max(old, until)
+        h["limit_message"] = str(message)[:300]
+        _save_health(h)
+    return maybe_alert(waiting=waiting, now=now)
+
+
+def deferred(url, now=None, known=None):
+    r = (known if known is not None else records()).get(url) or {}
+    return float(r.get("after") or 0) > (time.time() if now is None else now)
+
+
+def waiting_prs(prs, now=None, ignore_go=True):
+    """Open loop pull requests that count against a ceiling: go-labelled and deferred ones do not."""
+    now = time.time() if now is None else now
+    seen, limited = records(), reviewer_limit(now) > 0
+    go = settings.loop()["go_label"]
+    out = []
+    for p in prs:
+        if ignore_go and labelled(p, go):
+            continue
+        if limited or deferred(p.get("url"), now, seen):
+            continue
+        out.append(p)
+    return out
 
 
 def keep(url, record):
@@ -683,6 +787,8 @@ def open_prs(repo):
 
 def to_review(repos, dry=False):
     """[(repo, url)] not judged yet at their current head."""
+    if reviewer_limit():
+        return []
     seen, out = records(), []
     old = settings.loop()["legacy_review_label"]
     for repo in repos:
@@ -748,6 +854,10 @@ def review_all(repos, say=print, dry=False, urls=None, stop=lambda: "", redo=Fal
             print("another review pass is running", flush=True)
             return 0
         try:
+            maybe_alert()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             todo = to_review(repos, dry) if urls is None else urls
         except (RuntimeError, ValueError) as ex:
             print(f"pull requests unreadable: {ex}", flush=True)
@@ -757,7 +867,9 @@ def review_all(repos, say=print, dry=False, urls=None, stop=lambda: "", redo=Fal
             if stop():
                 break
             try:
-                review_pr(repos, repo, url, dry, say, redo)
+                result = review_pr(repos, repo, url, dry, say, redo)
+                if isinstance(result, dict) and result.get("final"):
+                    note_success()
                 done += 1
             except Exception as ex:      # noqa: BLE001  one pull request never blocks the next ones
                 r = records().get(url) or {}
@@ -765,6 +877,12 @@ def review_all(repos, say=print, dry=False, urls=None, stop=lambda: "", redo=Fal
                 keep(url, r)
                 say(f"- {datetime.now():%H:%M} review {url}: not done ({str(ex)[:200]})")
                 if isinstance(ex, ReviewFailed) and ex.limit:
+                    if not dry:
+                        try:
+                            note_limit(getattr(ex, "retry_at", None) or time.time() + RETRY_AFTER,
+                                       str(ex), waiting=len(todo))
+                        except Exception:  # noqa: BLE001
+                            pass
                     break
         return done
 

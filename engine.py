@@ -14,7 +14,23 @@ import urllib.request
 
 LIMIT = re.compile(r"usage limit|rate.?limit|limit reached|quota|resource_exhausted|overloaded|\b(402|429|502|503|529)\b"
                    r"|credit|session limit|no-route|model unavailable|temporarily unavailable", re.I)
-RETRY_AFTER = re.compile(r"retry-after:\s*(\d{9,11})")
+RETRY_AFTER = re.compile(r"retry-after:\s*(\d{9,11})", re.I)
+RESETS_IN = re.compile(r"resets?\s+in\s+(?:(\d+)\s*d[a-z]*)?\s*(?:(\d+)\s*h[a-z]*)?\s*"
+                       r"(?:(\d+)\s*m(?:in)?[a-z]*)?\s*(?:(\d+)\s*s[a-z]*)?", re.I)
+RESET_MARGIN = 300
+
+
+def retry_at(text, now=None):
+    """Epoch before which a rate-limited engine must not be called again, or None if the message gives no time.
+    Accepts a numeric Retry-After and the delay agy prints ("Resets in 45h54m2s", "Resets in 30 minutes")."""
+    later = RETRY_AFTER.search(text or "")
+    if later:
+        return float(later.group(1))
+    later = RESETS_IN.search(text or "")
+    if later and any(later.groups()):
+        days, hours, minutes, seconds = (int(x or 0) for x in later.groups())
+        return (time.time() if now is None else now) + days * 86400 + hours * 3600 + minutes * 60 + seconds + RESET_MARGIN
+    return None
 
 
 class EngineError(Exception):
@@ -71,10 +87,11 @@ def _command(engine, prompt, timeout, cwd, env, wrap, stop=None):
     out, err = communicate(process, "" if inline else prompt, timeout, stop)
     _kill(process)   # whatever it left running
     if process.returncode != 0:
-        text = (err or out or "")[-400:].strip()
-        later = RETRY_AFTER.search(err or "")
-        raise EngineError(f"{name(engine)} exited {process.returncode}: {text}", limit=bool(later or LIMIT.search(text)),
-                          retry_at=float(later.group(1)) if later else None)
+        raw = err or out or ""
+        text = raw[-400:].strip()
+        later = retry_at(raw)
+        raise EngineError(f"{name(engine)} exited {process.returncode}: {text}",
+                          limit=bool(later is not None or LIMIT.search(text)), retry_at=later)
     return out.strip()
 
 
