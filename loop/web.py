@@ -243,6 +243,11 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
             return self._send(200, html, "text/html; charset=utf-8")
+        if path in ("/fonts/Geist.woff2", "/fonts/GeistMono.woff2"):
+            fp = WEB_DIR / path.lstrip("/")
+            if fp.is_file():
+                return self._send(200, fp.read_bytes(), "font/woff2")
+            return self._json(404, {"error": "not found"})
         if path == "/api/status":
             try:
                 return self._json(200, get_status(fresh=q.get("fresh") == ["1"]))

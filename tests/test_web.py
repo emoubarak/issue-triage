@@ -50,6 +50,13 @@ class WebUITest(unittest.TestCase):
         self.assertIn("@media (pointer:coarse)", html)
         self.assertIn("in-hub", html)
 
+    def test_serves_geist_fonts(self):
+        for path in ("/fonts/Geist.woff2", "/fonts/GeistMono.woff2"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "font/woff2")
+                self.assertGreater(len(resp.read()), 1000)
+
     def test_fetch_open_prs_uses_owner_flags(self):
         from unittest import mock
 
