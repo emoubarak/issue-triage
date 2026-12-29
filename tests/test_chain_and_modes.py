@@ -168,6 +168,28 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertTrue(caps["ui_check"])
         self.assertEqual(caps["browser_profile"], "staging-prof")
 
+    def test_public_issue_trusted_follows_repository_owner_rename(self):
+        state = {"author": "mahdidaemon", "actor": "mahdidaemon"}
+
+        def fake_sh(args, **_kwargs):
+            if args[:3] == ["gh", "repo", "view"]:
+                return "mahdidaemon\n"
+            if args[:3] == ["gh", "issue", "view"]:
+                return json.dumps({"author": {"login": state["author"]}, "labels": []})
+            if args[:3] == ["gh", "api", "repos/old/tool/issues/4/events"]:
+                return json.dumps([{"event": "labeled", "actor": {"login": state["actor"]},
+                                    "label": {"name": "agent-ok"}}])
+            raise AssertionError(args)
+
+        with mock.patch.object(settings.retry, "sh", side_effect=fake_sh):
+            # account renamed old -> mahdidaemon: the issue authored by the real owner is trusted
+            self.assertTrue(settings.public_issue_trusted("old/tool", 4))
+            # neither the owner's label nor another account's label: still trusted by the owner's label
+            state.update(author="stranger")
+            self.assertTrue(settings.public_issue_trusted("old/tool", 4))
+            state.update(actor="stranger")
+            self.assertFalse(settings.public_issue_trusted("old/tool", 4))
+
 
 if __name__ == "__main__":
     unittest.main()

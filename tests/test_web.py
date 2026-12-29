@@ -63,6 +63,8 @@ class WebUITest(unittest.TestCase):
         seen = {}
 
         def fake_run(cmd, **kwargs):
+            if cmd[:2] == ["gh", "api"]:
+                return mock.Mock(returncode=0, stdout="renamed-owner\n")
             seen["cmd"] = cmd
             out = json.dumps([{"repository": {"nameWithOwner": "org/repo"}, "number": 7,
                                "title": "Fix bug", "url": "https://github.com/org/repo/pull/7",
@@ -77,6 +79,7 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(prs[0]["repo"], "org/repo")
         self.assertIn("--owner", seen["cmd"])
         self.assertIn("org2", seen["cmd"])
+        self.assertIn("renamed-owner", seen["cmd"])
         self.assertNotIn("--", seen["cmd"])
 
     def test_post_endpoints_demo(self):

@@ -120,10 +120,21 @@ def is_public_opted_in(repo):
     return r in on or ov.get("mode") in ("auto-merge", "pr-only")
 
 
+def repo_owner(repo):
+    """The GitHub login that owns the repository today (follows renames); the configured prefix if GitHub is silent."""
+    try:
+        login = (retry.sh(["gh", "repo", "view", repo, "--json", "owner", "--jq", ".owner.login"], check=True) or "")
+        if login.strip():
+            return login.strip().lower()
+    except (RuntimeError, OSError):
+        pass
+    return repo.split("/")[0].lower()
+
+
 def public_issue_trusted(repo, number):
     """On a public repository, only issues authored by the repo owner or labelled ready/agent-ok by the repo owner
     are trusted (prevents untrusted prompt injection)."""
-    owner = repo.split("/")[0].lower()
+    owner = repo_owner(repo)
     try:
         info = json.loads(retry.sh(["gh", "issue", "view", str(number), "--repo", repo,
                                     "--json", "author,labels"], check=True) or "{}")

@@ -6,6 +6,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -114,10 +115,23 @@ def _demo_data():
     }
 
 
+def _current_login():
+    """The authenticated GitHub login (follows account renames), or '' when gh cannot tell."""
+    try:
+        r = subprocess.run(["gh", "api", "user", "-q", ".login"], capture_output=True, text=True, timeout=10)
+        login = (r.stdout or "").strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return login if login and re.fullmatch(r"[A-Za-z0-9-]+", login) else ""
+
+
 def _fetch_open_prs(pr_reviews):
     """Best-effort list of open pull requests labelled by the loop via `gh search prs`."""
     label = settings.loop().get("label") or "agent-local"
-    owners = config.load().get("github", {}).get("owners") or []
+    owners = list(config.load().get("github", {}).get("owners") or [])
+    if me := _current_login():
+        owners.append(me)
+    owners = list(dict.fromkeys(o for o in owners if o))
     if not owners:
         return []
     owner_args = [arg for o in owners for arg in ("--owner", o)]
