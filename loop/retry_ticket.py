@@ -25,7 +25,7 @@ def reset_tickets(keys):
             repo, _, n = k.rpartition("#")
             if n.isdigit():
                 try:
-                    writes.issue_labels(repo, int(n), remove=("agent-blocked",))
+                    writes.issue_labels(repo, int(n), remove=("agent-blocked", "needs-human"))
                 except Exception:
                     pass
     return removed

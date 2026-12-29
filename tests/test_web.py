@@ -85,6 +85,22 @@ class WebUITest(unittest.TestCase):
             res = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
             self.assertTrue(res["ok"])
 
+    def test_post_retry_resets_ticket_live(self):
+        from unittest import mock
+
+        web.DEMO = False
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/retry",
+            data=json.dumps({"key": "o/app#29"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with mock.patch("loop.web.retry_ticket.reset_tickets", return_value=["o/app#29"]) as m_reset:
+            res = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["reset"], ["o/app#29"])
+        m_reset.assert_called_once_with(["o/app#29"])
+
     def test_mutate_choices_bumps_shared_rev(self):
         import tempfile
         from pathlib import Path

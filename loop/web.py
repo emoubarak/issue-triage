@@ -305,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
             key = str(body.get("key") or "").strip()
             if "#" not in key:
                 return self._json(400, {"error": "expected owner/repo#number"})
-            removed = retry_ticket.reset([key])
+            removed = retry_ticket.reset_tickets([key])
             with _LOCK:
                 _CACHE["at"] = 0.0
             return self._json(200, {"ok": True, "reset": removed})
