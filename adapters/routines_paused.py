@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""[loop] pause_command: exits 0 while a task of github.com/emoubarak/routines is paused, 1 otherwise.
+"""[loop] pause_command: exits 0 while a task of github.com/mahdidaemon/routines is paused, 1 otherwise.
 
 Usage: routines_paused.py TASK   ($ROUTINES_STATE names another state file; an unreadable one is an error, exit 2)
 """

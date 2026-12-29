@@ -4,7 +4,7 @@
 
 **Evidence-based GitHub issue triage and sandboxed AI issue-to-PR loop with test proofs and multi-model fallback chains.**
 
-[![Tests](https://github.com/emoubarak/issue-triage/actions/workflows/tests.yml/badge.svg)](https://github.com/emoubarak/issue-triage/actions/workflows/tests.yml)
+[![Tests](https://github.com/mahdidaemon/issue-triage/actions/workflows/tests.yml/badge.svg)](https://github.com/mahdidaemon/issue-triage/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3a9bff)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3a9bff)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-30d158)
@@ -46,7 +46,7 @@ flowchart LR
 Run the offline demo first (synthetic repo, fake `gh`, canned model server):
 
 ```sh
-git clone https://github.com/emoubarak/issue-triage && cd issue-triage
+git clone https://github.com/mahdidaemon/issue-triage && cd issue-triage
 python3 tests/demo.py
 ```
 
@@ -130,7 +130,7 @@ python3 similar.py "Export fails on empty cart"   # semantic duplicate search (o
 
 ## Works with
 
-- Optional integrations (all off by default): [agentdesk](https://github.com/emoubarak/agentdesk) (`#loop` tab), [local-inference](https://github.com/emoubarak/local-inference) (GPU gate), [browsie](https://github.com/emoubarak/browsie) (read-only staging checks), and `graphify` (code-graph context).
+- Optional integrations (all off by default): [agentdesk](https://github.com/mahdidaemon/agentdesk) (`#loop` tab), [local-inference](https://github.com/mahdidaemon/local-inference) (GPU gate), [browsie](https://github.com/mahdidaemon/browsie) (read-only staging checks), and `graphify` (code-graph context).
 
 ## Requirements
 

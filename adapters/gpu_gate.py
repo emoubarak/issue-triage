@@ -8,7 +8,7 @@
 --only REGEX         count only the models whose llama-swap command matches (default: all)
 --calm SECONDS       ready only after this long without a request, when `egpu` knows it (default 120)
 
-`egpu`, the arbiter of github.com/emoubarak/local-inference, is used when it is on the PATH (or named by $EGPU). Without
+`egpu`, the arbiter of github.com/mahdidaemon/local-inference, is used when it is on the PATH (or named by $EGPU). Without
 it only llama-swap is read. An unreadable arbiter never blocks the loop: the problem is printed and the ticket goes on.
 """
 import argparse

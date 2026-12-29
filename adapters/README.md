@@ -7,8 +7,8 @@ them: copy one, or name it in your configuration. Each reads its settings from i
 |---|---|---|
 | `opencode_reviewer.py PROVIDER/MODEL` | `[loop.review]` | [OpenCode](https://opencode.ai) |
 | `agy_reviewer.py MODEL` | `[loop.review]` | Antigravity's `agy` command (experimental: not yet tried on a real pull request) |
-| `gpu_gate.py ready` and `gpu_gate.py watch` | `[loop.gate]` | [llama-swap](https://github.com/mostlygeek/llama-swap); optional `egpu` from [local-inference](https://github.com/emoubarak/local-inference) |
-| `routines_paused.py TASK` | `[loop] pause_command` | [routines](https://github.com/emoubarak/routines) |
+| `gpu_gate.py ready` and `gpu_gate.py watch` | `[loop.gate]` | [llama-swap](https://github.com/mostlygeek/llama-swap); optional `egpu` from [local-inference](https://github.com/mahdidaemon/local-inference) |
+| `routines_paused.py TASK` | `[loop] pause_command` | [routines](https://github.com/mahdidaemon/routines) |
 
 ```toml
 [loop]
