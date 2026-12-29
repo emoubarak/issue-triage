@@ -180,6 +180,14 @@ class Reviews(World):
         self.assertEqual(self.ticket_status(), "changes")
         self.assertNotIn(("pr", "merge"), self.written())
 
+    def test_check_already_red_on_the_base_does_not_block(self):
+        self.opened(self.reviewer(), self.reviewer())
+        self.world(view={"statusCheckRollup": [{"name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]},
+                   base_checks=[{"name": "ci", "status": "completed", "conclusion": "failure"}])
+        self.passes()
+        self.assertEqual(self.ticket_status(), "merged")
+        self.assertIn(("pr", "merge"), self.written())
+
     def test_checks_still_running_waits(self):
         self.opened(self.reviewer())
         self.world(view={"statusCheckRollup": [{"name": "ci", "status": "IN_PROGRESS"}]})

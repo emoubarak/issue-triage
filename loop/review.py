@@ -204,9 +204,29 @@ def lines_outside_tests(diff):
                for x in b.splitlines() if x[:1] in "+-" and not x.startswith(("+++", "---")))
 
 
-def safeguards(repo, cfg, view, diff, measured, record):
+def base_red_checks(repo, base):
+    """Names of the checks already non-green on the base commit. None when the base checks cannot be read."""
+    if not base:
+        return None
+    try:
+        data = json.loads(retry.sh(["gh", "api", f"repos/{repo}/commits/{base}/check-runs?per_page=100"],
+                                   check=True) or "{}")
+    except (RuntimeError, ValueError):
+        return None
+    out = set()
+    for c in data.get("check_runs") or []:
+        name = str(c.get("name") or "")
+        conclusion = (c.get("conclusion") or "").upper()
+        if str(c.get("status") or "").upper() == "COMPLETED" and conclusion \
+                and conclusion not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            out.add(name)
+    return out
+
+
+def safeguards(repo, cfg, view, diff, measured, record, base=""):
     """What stands in the way of a merge: "hold" (never merged by itself), "hard" (technical, no reviewer overrides),
-    "soft" (the first reviewer is not enough), "wait" (GitHub checks still running)."""
+    "soft" (the first reviewer is not enough), "wait" (GitHub checks still running). A check already red on the base
+    commit is not a hard block: the pull request did not introduce it."""
     loop = settings.loop()
     g = {"hold": [], "hard": [], "soft": [], "wait": []}
     if repo.lower() in settings.never():
@@ -241,13 +261,17 @@ def safeguards(repo, cfg, view, diff, measured, record):
         g["soft"].append(f"{len(others)} comment(s) or review(s) from someone else")
     if view.get("mergeable") != "MERGEABLE":
         g["hard"].append(f"not mergeable as it is ({view.get('mergeable')}, {view.get('mergeStateStatus')})")
+    base_loaded, red_base = False, set()
     for c in view.get("statusCheckRollup") or []:
         name = str(c.get("name") or c.get("context"))
         status = (c.get("conclusion") or c.get("state") or "").upper()
         if (c.get("status") or "COMPLETED").upper() != "COMPLETED" or status in PENDING:
             g["wait"].append(f"GitHub check running: {name}")
         elif status not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
-            g["hard"].append(f"GitHub check not green: {name} ({status or '?'})")
+            if not base_loaded:
+                base_loaded, red_base = True, (base_red_checks(repo, base) if base else set()) or set()
+            if name not in red_base:
+                g["hard"].append(f"GitHub check not green: {name} ({status or '?'})")
     if record is None:
         g["soft"].append("pull request unknown to the loop state")
     return g
@@ -562,7 +586,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
         doubts.append('first review says "merge" without having found: ' + ", ".join(missing_items(answer))[:400])
     if not doubts and verdict == "merge":
         view = fresh(url, head)
-        g = safeguards(repo, cfg, view, diff, measured, ticket_record)
+        g = safeguards(repo, cfg, view, diff, measured, ticket_record, base=base)
         if g["wait"]:
             raise Later("; ".join(g["wait"]))
         if blocked := g["hold"] + g["hard"] + g["soft"]:
@@ -601,7 +625,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
             if verdict in ("merge", "changes"):
                 view = fresh(url, head)
             if verdict == "merge":
-                g = safeguards(repo, cfg, view, diff, measured, ticket_record)
+                g = safeguards(repo, cfg, view, diff, measured, ticket_record, base=base)
                 if g["wait"]:
                     raise Later("; ".join(g["wait"]))
                 if g["hard"]:          # before the go label: a pull request failing its tests is never validated

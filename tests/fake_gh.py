@@ -49,6 +49,8 @@ elif verb == ["issue", "view"]:
                       "updatedAt": world.get("updated", "2000-01-01T00:00:00Z")}))
 elif verb == ["issue", "list"]:
     print(json.dumps(world.get("issues", [])))
+elif args[:1] == ["api"] and len(args) > 1 and args[1].startswith("repos/") and "/check-runs" in args[1]:
+    print(json.dumps({"check_runs": world.get("base_checks", [])}))
 elif args[:2] == ["api", "user"]:
     print("acme")
 elif args[:2] == ["api", "user/orgs"]:
