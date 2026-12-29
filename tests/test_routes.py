@@ -42,6 +42,17 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(config.route_target("org/hub", ["unrelated"]), "org/hub")
         self.assertEqual(config.route_target("other/repo", ["tool-a"]), "other/repo")
 
+    def test_clone_path_finds_unique_clone_under_another_owner_folder(self):
+        clones = Path(self.tmp.name) / "clones"
+        (clones / "old-owner" / "tool-a").mkdir(parents=True)
+        (clones / "other" / "shared-name").mkdir(parents=True)
+        (clones / "another" / "shared-name").mkdir(parents=True)
+        self.cfg.write_text(f'[clones]\nroot = "{clones}"\n[output]\nruns_dir = "runs"\n')
+        config.load.cache_clear()
+        self.assertEqual(config.clone_path("new-owner/tool-a"), str(clones / "old-owner" / "tool-a"))
+        # Ambiguous name under several owners: keep the conventional path, never guess.
+        self.assertEqual(config.clone_path("new-owner/shared-name"), str(clones / "new-owner" / "shared-name"))
+
     def test_incremental_retriages_when_route_target_changes(self):
         prev = {"verdict": {"verdict": "not_started"}, "head": "abc", "updated_at": "2026-12-20T00:00:00Z"}
         # Previously triaged against org/hub (no code_repo recorded), now routed to pub/tool-a -> must re-triage

@@ -131,6 +131,11 @@ def clone_path(repo):
         lower = os.path.expanduser(os.path.join(clones["root"], owner.lower(), name))
         if os.path.exists(lower):
             return lower
+        # The clone can sit under a folder named after an older owner (a renamed GitHub account
+        # keeps its local folder): accept it only when a single clone carries this repository name.
+        found = [p for p in Path(os.path.expanduser(clones["root"])).glob(f"*/{name}") if p.is_dir()]
+        if len(found) == 1:
+            return str(found[0])
     return expanded
 
 
