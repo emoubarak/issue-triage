@@ -103,6 +103,8 @@ class WebUITest(unittest.TestCase):
 
     def test_continuous_refreshes_repositories_live(self):
         import argparse
+        import tempfile
+        from pathlib import Path
         from unittest import mock
         from loop import run as loop_run
 
@@ -121,7 +123,9 @@ class WebUITest(unittest.TestCase):
             return []
 
         opts = argparse.Namespace(duration=1, max_open=5, entry_every=60, gap=1, dry=True, no_entry=True, no_review=True)
-        with mock.patch("loop.run.paused", side_effect=["", "done"]), \
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch("loop.run.config.runs_dir", return_value=Path(tmp)), \
+             mock.patch("loop.run.paused", side_effect=["", "done", "done"]), \
              mock.patch("loop.run._git_head", return_value=""), \
              mock.patch("loop.run.close_done", return_value=[]), \
              mock.patch("loop.run.reconcile_blocked", return_value=[]), \
