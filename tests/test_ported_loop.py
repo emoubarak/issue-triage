@@ -237,6 +237,19 @@ class Reviews(World):
         self.assertTrue(state.load()["acme/shop#1"]["abandon_final"])
         self.assertIn(("issue", "comment"), self.written())
 
+    def test_abandon_issue_comment_does_not_list_approval_findings(self):
+        self.opened(self.reviewer(),
+                    self.reviewer(verdict="merge", reasons=["the diff adds padding-bottom:16px to .fbody"]))
+        state.save("acme/shop#1", {**state.load()["acme/shop#1"], "chances": 1, "abandons": 1})
+        self.world(view={"statusCheckRollup": [{"name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]})
+        self.passes()
+        self.assertEqual(self.ticket_status(), "abandoned")
+        calls = [json.loads(x) for x in (self.tmp / "calls.jsonl").read_text().splitlines()]
+        body = next(c[c.index("--body") + 1] for c in calls if c[:2] == ["issue", "comment"])
+        self.assertIn("without merging it", body)
+        self.assertIn("GitHub check not green", body)
+        self.assertNotIn("padding-bottom:16px", body)
+
     def test_failed_reviews_are_counted_then_escalated_limits_are_not(self):
         self.opened(self.failing("429 usage limit"))
         self.assertEqual(self.passes()["first_failures"], 0)

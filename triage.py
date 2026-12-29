@@ -45,6 +45,8 @@ neighbour that describes the SAME problem (not merely the same topic) makes "dup
 in the reason and the evidence. A neighbour closed as fixed can also show that the need is already met.
 "Indirect commits" do not cite the issue: they may have fixed it without saying so, or be unrelated.
 Careful: a commit that cites #N may only create the issue, mention it, or do part of it.
+A comment quoting a pull request that was closed without merge (paths such as `pr/...`, diffs or review findings)
+describes that unmerged pull request, NOT the current code: a script note flags it and it can never support "done".
 An issue is "done" only if EVERY criterion or request in it is covered by code that is present.
 Verdicts: done | partial | not_started | obsolete (the need no longer exists: code removed or worked around) |
 duplicate (same problem as another issue cited in the dossier: the "Closest issues" list or the issue text) |
@@ -118,6 +120,39 @@ def _cached(cache, lock, key, fn):
     return val
 
 
+PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+
+
+def pr_closed_unmerged(pr_repo, number, repo_cache=None, lock=None):
+    """True when the pull request is closed without being merged; False when merged/open; None when unreadable."""
+    def fetch():
+        try:
+            data = gh_json(["gh", "pr", "view", str(number), "--repo", pr_repo, "--json", "state,mergedAt"])
+        except Exception:
+            return None
+        return data.get("state") == "CLOSED" and not data.get("mergedAt")
+
+    if repo_cache is None:
+        return fetch()
+    return _cached(repo_cache, lock, ("pr-unmerged", pr_repo, number), fetch)
+
+
+def annotated_comment(comment, repo_cache=None, lock=None):
+    """Comment body, with a script note when it quotes a pull request that was closed without merge."""
+    body = comment.get("body") or ""
+    closed = []
+    for m in PR_URL.finditer(body):
+        num = int(m.group(2))
+        if pr_closed_unmerged(m.group(1), num, repo_cache, lock):
+            closed.append(num)
+    if closed:
+        refs = ", ".join(dict.fromkeys(f"#{n}" for n in closed))
+        body += (f"\n\n[Script note: the pull request(s) {refs} quoted in this comment were closed WITHOUT being "
+                 "merged. Paths like `pr/...`, diffs or findings quoted from them are NOT in the main branch and "
+                 "cannot prove this issue is done.]")
+    return body
+
+
 def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None, repo_cache=None, lock=None):
     """(issue, related commit hashes, dossier text, code_repo, code_head). Indirect commit hashes end with '*'."""
     t = gh_json(["gh", "issue", "view", str(n), "--repo", repo, "--json",
@@ -129,7 +164,7 @@ def build_dossier(repo, d, n, base_ref="origin/HEAD", fetched=None, repo_cache=N
     parts = [f"# Issue #{n}: {t['title']}\nCreated {t['createdAt'][:10]}, updated {t['updatedAt'][:10]}, "
              f"labels: {', '.join(x['name'] for x in t['labels']) or 'none'}{routed_note}\n\n{t['body'] or ''}"]
     for c in t["comments"]:
-        parts.append(f"## Comment ({c['createdAt'][:10]})\n{c['body']}")
+        parts.append(f"## Comment ({c['createdAt'][:10]})\n{annotated_comment(c, repo_cache, lock)}")
     neighbours = similar.dossier_section(repo, n, t["title"], t["body"] or "")
     if neighbours:
         parts.append(neighbours)   # before the commits: truncation at MAX_DOSSIER then cuts diffs, not this list

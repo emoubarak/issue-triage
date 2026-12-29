@@ -452,9 +452,23 @@ def abandon(repo, url, key, n, reasons, dry, text, head, issue_repo=None):
         if pr_view(url).get("state") == "OPEN":
             raise
     if final and n:
-        writes.issue_comment(issue_repo or repo, n, f"Follow-up: the loop closed {url} ({then}). Reasons:\n"
-                             + "\n".join(f"- {r}" for r in reasons)[:3000])
+        kept = issue_reasons(reasons)
+        writes.issue_comment(issue_repo or repo, n,
+                             f"Follow-up: the loop closed {url} without merging it ({then}). "
+                             "The fix is not in the base branch. Reasons:\n"
+                             + "\n".join(f"- {r}" for r in kept)[:3000])
     return "pull request closed, " + then
+
+
+def issue_reasons(reasons):
+    """Reasons to post on the issue: when a merge was blocked by a safeguard, drop the reviewer's approval findings."""
+    texts = [str(r) for r in reasons]
+    if any(re.match(r'^(?:first review|the final review) says "merge"', t) for t in texts):
+        kept = [t for t in texts if re.match(
+            r'^(?:first review|the final review) says "merge"|changes asked, but|'
+            r'the agent\'s second attempt after the first review|review:|proof:', t)]
+        return kept or texts
+    return texts
 
 
 def escalate(url, reason):
