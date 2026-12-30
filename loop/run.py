@@ -23,7 +23,7 @@ import close  # noqa: E402
 import config  # noqa: E402
 import retry  # noqa: E402
 import writes  # noqa: E402
-from loop import chain, ci_watch, external, fix, review, settings, state  # noqa: E402
+from loop import chain, ci_watch, external, fix, review, settings, state, waiting  # noqa: E402
 
 PAUSE_AFTER_FAILURE = 6 * 3600
 CUTS_MAX = 6           # cuts per ticket and per day that count for nothing; beyond, a transient error
@@ -335,6 +335,9 @@ def reconcile_blocked(repos, say, dry=False):
                             cur.pop(key, None)
                             state.write_json(state.path(), cur)
                     retired.append(f"{key} (issue replaced)")
+                elif _retries_exhausted(rec) and not dry:
+                    _escalate_blocked(repo, num, rec, dry)
+                    state.save(key, rec)
                 continue
             state.save(key, {**rec, "status": "already_closed",
                              "retired_at": datetime.now().isoformat(timespec="minutes")}, dry)
@@ -347,6 +350,15 @@ def reconcile_blocked(repos, say, dry=False):
     if retired:
         say(f"- blocked reconciled: {', '.join(retired)}")
     return retired
+
+
+def _retries_exhausted(r):
+    """A final failure with no automatic retry left, not handed over yet."""
+    max_cycles = int(settings.loop().get("retry_max_cycles") or 0)
+    status = r.get("status")
+    final = (status == "rejected" or status == "abandoned" and bool(r.get("abandon_final"))
+             or status == "error" and int(r.get("days") or 1) >= int(settings.loop().get("error_days") or 3))
+    return final and not r.get("escalated") and 0 < max_cycles <= int(r.get("auto_retries") or 0)
 
 
 def _escalate_blocked(repo, n, r, dry):
@@ -397,13 +409,14 @@ def handle(repos, e, o, report, continuous, skip_local=False):
             r["status"] = "archived_repo"
         else:
             error_schedule(r, prev, date.today().isoformat(), continuous)
-    if was_auto_retry and r["status"] in ("rejected", "abandoned", "error"):
-        cycles = int((prev or {}).get("auto_retries") or 0) + 1
+    # The count outlives the record: a retry that opens a pull request, refused later, must not start again from zero.
+    cycles = int((prev or {}).get("auto_retries") or 0) + int(was_auto_retry and not r.get("unavailable"))
+    if cycles:
         r["auto_retries"] = cycles
-        max_cycles = int(settings.loop().get("retry_max_cycles") or 0)
-        exhausted_err = r["status"] != "error" or int(r.get("days") or 1) >= int(settings.loop().get("error_days") or 3)
-        if max_cycles > 0 and cycles >= max_cycles and exhausted_err and not (prev or {}).get("escalated"):
-            _escalate_blocked(e["repo"], e["n"], r, o.dry)
+    if (prev or {}).get("escalated"):
+        r["escalated"] = True
+    if _retries_exhausted(r):
+        _escalate_blocked(e["repo"], e["n"], r, o.dry)
     state.save(key, r, o.dry)
     report.say(summary_line(key, e["title"], r))
     return r, prev
@@ -584,6 +597,10 @@ def continuous(repos, o, refresh_repos=None):
                 reconcile_blocked(repos, report.say, o.dry)
             except Exception as ex:      # noqa: BLE001
                 print(f"blocked reconciliation failed: {ex!r}", flush=True)
+            try:
+                waiting.notify(repos, report.say, o.dry)
+            except Exception as ex:      # noqa: BLE001
+                print(f"waiting tickets alert failed: {ex!r}", flush=True)
             try:
                 ci_watch.check_all(repos, report.say, o.dry)
             except Exception as ex:      # noqa: BLE001

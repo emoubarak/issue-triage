@@ -108,6 +108,7 @@ Every GitHub write is **disabled by default** and controlled by explicit environ
 issue-triage serve --demo                         # standalone web UI on synthetic data (http://127.0.0.1:8560)
 issue-triage loop-status                          # JSON state of repos, modes, chains, candidates, blocked & reviews
 issue-triage retry owner/repo#42                  # reset a blocked/rejected issue and re-queue it
+issue-triage waiting                              # tickets that wait for you (sent daily to Telegram when the list changes)
 issue-triage review-external                      # read-only review of open external PRs on public repos
 python3 triage.py --repo owner/name 12 15         # triage specific issues
 python3 similar.py "Export fails on empty cart"   # semantic duplicate search (optional [embeddings])

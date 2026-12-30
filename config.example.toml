@@ -84,6 +84,7 @@ max_merge_lines = 200          # larger changes need the second reviewer
 error_days = 3
 retry_cooldown_hours = 24      # cooldown before auto-retrying rejected/abandoned/failed tickets (doubles per cycle)
 retry_max_cycles = 3           # max automatic retry cycles before escalating to needs-human (0 = manual retry only)
+waiting_alert_hour = 9         # daily Telegram list of the tickets that wait for you, sent from this hour (-1 = never)
 ci_watch = true                # watch default-branch GitHub Actions runs; open/close CI failed issues automatically
 clone_root = ""                # where discovery clones (default: [clones] root)
 workdir = ""                   # throwaway clones (default: next to the runs)

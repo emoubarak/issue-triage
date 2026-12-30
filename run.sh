@@ -32,6 +32,9 @@ main() {
     fi
   done
   python3 report.py "$day"
+  local code=$?
+  python3 loop/waiting.py --send || echo "ERROR: waiting tickets alert not sent"
+  return "$code"
 }
 main "$@"
 exit $?

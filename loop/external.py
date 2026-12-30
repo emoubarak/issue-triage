@@ -54,20 +54,21 @@ def records():
 
 
 def notify_telegram(text):
-    """Optional short Telegram ping via ~/.hermes/.env (silent when absent or unreachable)."""
+    """Optional short Telegram ping via ~/.hermes/.env (silent when absent or unreachable). True when sent."""
     env_file = Path.home() / ".hermes/.env"
     if not env_file.is_file():
-        return
+        return False
     try:
         env = dict(line.split("=", 1) for line in env_file.read_text().splitlines() if "=" in line and not line.startswith("#"))
         token = env.get("TELEGRAM_BOT_TOKEN", "").strip().strip("\"'")
         chat = env.get("TELEGRAM_HOME_CHANNEL", "").strip().strip("\"'")
         if not (token and chat):
-            return
+            return False
         body = urllib.parse.urlencode({"chat_id": chat, "text": text[:3800], "disable_web_page_preview": "true"}).encode()
         urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=15).read()
+        return True
     except OSError:
-        pass
+        return False
 
 
 def save_record(url, rec):
