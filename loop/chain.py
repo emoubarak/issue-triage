@@ -3,6 +3,7 @@
 Entry syntax (comma-separated, same convention as agentdesk's DASH_AGENT_CHAIN, plus `local`):
     local[:<model>]                      configured local runner ([loop.fix])
     agy[:<model>[:<thinking>]]           Antigravity CLI (`agy`)
+    claude:<model>[:<effort>]            Claude Code CLI (`claude -p`), file tools only
     opencode[:<provider/model[#think]>]  OpenCode CLI (`opencode run --standalone`)
     <provider/model[#think]>             shorthand for OpenCode (e.g. opencode-go/muse-ember-1.1#high)
 
@@ -20,7 +21,7 @@ from loop import settings, state
 
 HERE = Path(__file__).resolve().parent.parent
 ENTRY_RX = re.compile(
-    r"^(local(:[\w.\-]+)?|agy(:[\w.\-]+(:[\w\-]+)?)?|opencode(:[\w.\-/:~#]+)?|[\w.\-]+/[\w.\-/:~#]+)$"
+    r"^(local(:[\w.\-]+)?|agy(:[\w.\-]+(:[\w\-]+)?)?|claude:[\w.\-]+(:[\w\-]+)?|opencode(:[\w.\-/:~#]+)?|[\w.\-]+/[\w.\-/:~#]+)$"
 )
 
 
@@ -40,6 +41,9 @@ def parse(text):
             rest = e[4:] if e.startswith("agy:") else ""
             model, _, thinking = rest.partition(":")
             out.append({"kind": "agy", "model": model, "thinking": thinking, "raw": e})
+        elif e.startswith("claude:"):
+            model, _, thinking = e[7:].partition(":")
+            out.append({"kind": "claude", "model": model, "thinking": thinking, "raw": e})
         elif e == "opencode" or e.startswith("opencode:"):
             body = e[9:] if e.startswith("opencode:") else ""
             model, _, thinking = body.partition("#")
@@ -154,6 +158,11 @@ def _agy_bin():
     return os.environ.get("AGY") or (str(local) if local.exists() else shutil.which("agy") or "agy")
 
 
+def _claude_bin():
+    local = Path.home() / ".local/bin/claude"
+    return os.environ.get("CLAUDE") or (str(local) if local.exists() else shutil.which("claude") or "claude")
+
+
 def reviewer_spec(entry):
     """Turn one chain entry into an engine dict accepted by loop/review.py (read-only adapter)."""
     kind = entry.get("kind")
@@ -164,6 +173,13 @@ def reviewer_spec(entry):
             "type": "command",
             "command": ["env", "OPENCODE_BRIDGE=0", "OPENCODE_CONTEXTE_REEL=0", adapter, model],
             "name": model,
+        }
+    if kind == "claude" and model:
+        thinking = entry.get("thinking")
+        return {
+            "type": "command",
+            "command": [str(HERE / "adapters" / "claude_reviewer.py"), model, *([thinking] if thinking else [])],
+            "name": f"claude:{model}",
         }
     if kind == "agy" and model:
         adapter = str(HERE / "adapters" / "agy_reviewer.py")
@@ -199,6 +215,15 @@ def fix_command_spec(entry, workdir):
                         "-m", model, "{prompt}"],
             "name": model,
         }
+    if kind == "claude" and model:
+        # No shell: these attempts may run without bubblewrap, and the loop replays the tests itself.
+        cmd = ["env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "-u", "ANTHROPIC_BASE_URL",
+               _claude_bin(), "-p", "--model", model, "--output-format", "text", "--restricted", "--safe-mode",
+               "--strict-mcp-config", "--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits",
+               "--permission-prompts", "none", "--no-session-persistence"]
+        if entry.get("thinking"):
+            cmd += ["--effort", entry["thinking"]]
+        return {"type": "command", "command": cmd, "name": f"claude:{model}"}
     if kind == "agy":
         cmd = [_agy_bin(), "-p", "{prompt}", "--output-format", "text",
                "--dangerously-skip-permissions", "--disable-slash-commands",

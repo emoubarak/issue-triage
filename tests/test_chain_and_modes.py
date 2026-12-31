@@ -50,6 +50,14 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertEqual(entries[2]["model"], "gemini-4-carbon")
         self.assertEqual(entries[2]["thinking"], "medium")
 
+    def test_claude_entries_get_file_tools_only(self):
+        entry, = chain.parse("claude:claude-sonnet-5-6:high")
+        self.assertEqual((entry["kind"], entry["model"], entry["thinking"]), ("claude", "claude-sonnet-5-6", "high"))
+        fix = chain.fix_command_spec(entry, str(self.home))["command"]
+        self.assertIn("--restricted", fix)
+        self.assertNotIn("Bash", fix[fix.index("--tools") + 1])
+        self.assertEqual(chain.reviewer_spec(entry)["command"][1:], ["claude-sonnet-5-6", "high"])
+
     def test_select_fix_entries_routes_by_difficulty_and_daily_cap(self):
         easy = chain.select_fix_entries("alice/tool", difficulty=2)
         self.assertEqual(easy[0]["kind"], "local")

@@ -193,7 +193,7 @@ test("Models: grouped picker, dirty state, add/remove with Undo, save payload", 
   key(pick, "ArrowDown");
   const menu = p.d.querySelector("#pickMenu");
   assert.ok(menu);
-  assert.deepStrictEqual([...menu.querySelectorAll(".pgrp")].map(g => g.textContent), ["Local GPU", "OpenCode Go", "OpenRouter", "Antigravity"]);
+  assert.deepStrictEqual([...menu.querySelectorAll(".pgrp")].map(g => g.textContent), ["Local GPU", "OpenCode Go", "OpenRouter", "Claude", "Antigravity"]);
   key(menu, "End");
   assert.strictEqual(menu.getAttribute("aria-activedescendant"), "pickOpt-8");
   key(menu, "Enter");

@@ -13,7 +13,7 @@ import time
 import urllib.request
 
 LIMIT = re.compile(r"usage limit|rate.?limit|limit reached|quota|resource_exhausted|overloaded|\b(402|429|502|503|529)\b"
-                   r"|credit|session limit|no-route|model unavailable|temporarily unavailable", re.I)
+                   r"|credit|session limit|hit your (\w+ )?limit|no-route|model unavailable|temporarily unavailable", re.I)
 RETRY_AFTER = re.compile(r"retry-after:\s*(\d{9,11})", re.I)
 RESETS_IN = re.compile(r"resets?\s+in\s+(?:(\d+)\s*d[a-z]*)?\s*(?:(\d+)\s*h[a-z]*)?\s*"
                        r"(?:(\d+)\s*m(?:in)?[a-z]*)?\s*(?:(\d+)\s*s[a-z]*)?", re.I)
