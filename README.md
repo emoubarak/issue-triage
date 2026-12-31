@@ -84,7 +84,7 @@ Not started: 1 | Unclear or low score: 0 | Errors: 0
 ## Key Features
 
 - **Model & agent agnostic**: plug in any CLI coding agent or OpenAI-compatible API endpoint. Python standard library only.
-- **Ordered fallback chains**: configure `triage_chain`, `fix_chain`, `fix_hard_chain`, `review_first_chain`, and `review_second_chain` across local GPUs and cloud providers. When the local GPU is busy or a provider hits a rate limit, it falls back immediately to the next model.
+- **Ordered fallback chains**: configure `triage_chain`, `fix_chain`, `fix_hard_chain`, `review_first_chain`, and `review_second_chain` across local GPUs and cloud providers. When the local GPU is busy or a provider hits a rate limit, it falls back immediately to the next model. Subscriptions work through their own CLI: `claude:<model>[:effort]`, `codex:<model>[:effort]` (ChatGPT login), `agy:<model>`.
 - **Difficulty routing**: difficulty 1-2 uses `fix_chain`, 3-4 uses `fix_hard_chain` (without one, the cloud models of `fix_chain`). A failed attempt starts the next one a model further, and never goes back down.
 - **Measured test proof**: every fix must include a test that **fails on the base commit** and **passes on the PR head**. Weakened existing tests or edits to generated files are rejected automatically.
 - **Per-repo merge modes**: set each repository to `auto-merge`, `pr-only` (holds PRs for manual release/staging with a configurable `base_branch` and `ready` label gate), or `off`.
@@ -98,7 +98,7 @@ Every GitHub write is **disabled by default** and controlled by explicit environ
 
 - **No credentials in the sandbox**: `bwrap` isolates the agent clone and strips tokens (`GH_TOKEN`, `SSH_AUTH_SOCK`, merge flags).
 - **Hard & soft merge safeguards**: PRs touching sensitive config, payment/sending code, large diffs, or `pr-only` repos are never auto-merged.
-- **Two-stage review**: a first reviewer checks code and symbols without seeing comments; doubts or tripped safeguards escalate to a second reviewer or a human `go` label.
+- **Two-stage review**: a first reviewer checks code and symbols without seeing comments; doubts or tripped safeguards escalate to a second reviewer or a human `go` label. A ticket of difficulty 3 or more goes straight to the second reviewer.
 - **Public repo trust check**: on opted-in public repos, only issues authored by the repo owner or explicitly labelled `ready` / `agent-ok` by the owner are processed.
 
 ## Use

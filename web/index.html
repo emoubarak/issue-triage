@@ -363,6 +363,11 @@ const MODEL_GROUPS = [
     ["claude:claude-opus-5-6", "Claude Opus 5.6"],
     ["claude:claude-fable-5-2", "Claude Fable 5.2"],
   ]],
+  ["ChatGPT (Codex)", [
+    ["codex:gpt-6-luna", "GPT-6 Luna"],
+    ["codex:gpt-6.2-sol", "GPT-6.2 Sol"],
+    ["codex:gpt-6.3-astra", "GPT-6.3 Astra"],
+  ]],
   ["Antigravity", [
     ["agy:gemini-4-hydrogen", "Gemini 4 Hydrogen"],
     ["agy:gemini-4-carbon", "Gemini 4 Carbon"],
@@ -370,10 +375,10 @@ const MODEL_GROUPS = [
   ]],
 ];
 const ALL_MODELS = new Set(MODEL_GROUPS.flatMap(([, items]) => items.map(([v]) => v)));
-// Reasoning levels each model accepts (models.dev for OpenCode, `agy models`, `claude --help`).
+// Reasoning levels each model accepts (models.dev for OpenCode, `agy models`, `claude --help`, Codex's model list).
 function levelsFor(base) {
   if (base.startsWith("local:")) return [];
-  if (base.startsWith("claude:")) return ["low", "medium", "high", "xhigh", "max"];
+  if (/^(claude|codex):/.test(base)) return ["low", "medium", "high", "xhigh", "max"];
   if (base.startsWith("agy:")) return base.includes("carbon") ? ["low", "medium", "high"] : ["low", "medium", "high", "xhigh"];
   if (base.includes("muse-ember")) return ["minimal", "low", "medium", "high", "xhigh", "max"];
   if (/^openrouter\/.*deepseek/.test(base)) return ["none", "low", "high", "max"];
@@ -383,13 +388,13 @@ function levelsFor(base) {
 // A chain entry carries its level: provider/model#level, claude:model:level, agy:model-level.
 function splitModel(v) {
   const rx = v.startsWith("agy:") ? /^(agy:.+?)[-:](low|medium|high|xhigh)$/
-    : v.startsWith("claude:") ? /^(claude:[^:]+):(.+)$/ : /^([^#]+)#(.+)$/;
+    : /^(claude|codex):/.test(v) ? /^((?:claude|codex):[^:]+):(.+)$/ : /^([^#]+)#(.+)$/;
   const m = v.startsWith("local:") ? null : v.match(rx);
   return m ? [m[1], m[2]] : [v, ""];
 }
 function joinModel(base, level) {
   if (!level) return base;
-  return base + (base.startsWith("agy:") ? "-" : base.startsWith("claude:") ? ":" : "#") + level;
+  return base + (base.startsWith("agy:") ? "-" : /^(claude|codex):/.test(base) ? ":" : "#") + level;
 }
 function defaultModel(base) {
   const level = base.startsWith("agy:") ? (base.includes("hydrogen") ? "low" : base.includes("carbon") ? "medium" : "high")

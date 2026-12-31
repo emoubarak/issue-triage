@@ -4,6 +4,7 @@ Entry syntax (comma-separated, same convention as agentdesk's DASH_AGENT_CHAIN, 
     local[:<model>]                      configured local runner ([loop.fix])
     agy[:<model>[:<thinking>]]           Antigravity CLI (`agy`)
     claude:<model>[:<effort>]            Claude Code CLI (`claude -p`), file tools only
+    codex:<model>[:<effort>]             OpenAI Codex CLI (`codex exec`), ChatGPT login, sandboxed shell
     opencode[:<provider/model[#think]>]  OpenCode CLI (`opencode run --standalone`)
     <provider/model[#think]>             shorthand for OpenCode (e.g. opencode-go/muse-ember-1.1#high)
 
@@ -21,7 +22,7 @@ from loop import settings, state
 
 HERE = Path(__file__).resolve().parent.parent
 ENTRY_RX = re.compile(
-    r"^(local(:[\w.\-]+)?|agy(:[\w.\-]+(:[\w\-]+)?)?|claude:[\w.\-]+(:[\w\-]+)?|opencode(:[\w.\-/:~#]+)?|[\w.\-]+/[\w.\-/:~#]+)$"
+    r"^(local(:[\w.\-]+)?|agy(:[\w.\-]+(:[\w\-]+)?)?|(?:claude|codex):[\w.\-]+(:[\w\-]+)?|opencode(:[\w.\-/:~#]+)?|[\w.\-]+/[\w.\-/:~#]+)$"
 )
 
 
@@ -41,9 +42,10 @@ def parse(text):
             rest = e[4:] if e.startswith("agy:") else ""
             model, _, thinking = rest.partition(":")
             out.append({"kind": "agy", "model": model, "thinking": thinking, "raw": e})
-        elif e.startswith("claude:"):
-            model, _, thinking = e[7:].partition(":")
-            out.append({"kind": "claude", "model": model, "thinking": thinking, "raw": e})
+        elif e.startswith(("claude:", "codex:")):
+            kind, _, rest = e.partition(":")
+            model, _, thinking = rest.partition(":")
+            out.append({"kind": kind, "model": model, "thinking": thinking, "raw": e})
         elif e == "opencode" or e.startswith("opencode:"):
             body = e[9:] if e.startswith("opencode:") else ""
             model, _, thinking = body.partition("#")
@@ -93,7 +95,7 @@ def triage_chain():
 def entry_name(entry):
     """The model name an attempt records for this entry (see fix_command_spec)."""
     kind, model = entry.get("kind"), entry.get("model") or ""
-    return model if kind == "opencode" else f"{kind}:{model}" if kind in ("claude", "agy") else ""
+    return model if kind == "opencode" else f"{kind}:{model}" if kind in ("claude", "codex", "agy") else ""
 
 
 def review_chains(repo=None):
@@ -188,6 +190,12 @@ def _claude_bin():
     return os.environ.get("CLAUDE") or (str(local) if local.exists() else shutil.which("claude") or "claude")
 
 
+def _codex_spec(mode, entry):
+    command = [str(HERE / "adapters" / "codex_agent.py"), mode, entry["model"]]
+    return {"type": "command", "command": command + ([entry["thinking"]] if entry.get("thinking") else []),
+            "name": f"codex:{entry['model']}"}
+
+
 def reviewer_spec(entry):
     """Turn one chain entry into an engine dict accepted by loop/review.py (read-only adapter)."""
     kind = entry.get("kind")
@@ -206,6 +214,8 @@ def reviewer_spec(entry):
             "command": [str(HERE / "adapters" / "claude_reviewer.py"), model, *([thinking] if thinking else [])],
             "name": f"claude:{model}",
         }
+    if kind == "codex" and model:
+        return _codex_spec("review", entry)
     if kind == "agy" and model:
         adapter = str(HERE / "adapters" / "agy_reviewer.py")
         full = f"{model}-{entry['thinking']}" if entry.get("thinking") and not model.endswith(f"-{entry['thinking']}") else model
@@ -249,6 +259,8 @@ def fix_command_spec(entry, workdir):
         if entry.get("thinking"):
             cmd += ["--effort", entry["thinking"]]
         return {"type": "command", "command": cmd, "name": f"claude:{model}"}
+    if kind == "codex" and model:
+        return _codex_spec("fix", entry)
     if kind == "agy":
         cmd = [_agy_bin(), "-p", "{prompt}", "--output-format", "text",
                "--dangerously-skip-permissions", "--disable-slash-commands",

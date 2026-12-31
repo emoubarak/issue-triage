@@ -314,6 +314,16 @@ class Review(World):
         self.assertNotIn(("pr", "merge"), self.written())
         self.assertEqual(state.load()["acme/shop#1"]["status"], "changes")
 
+    def test_a_hard_ticket_goes_straight_to_the_final_review(self):
+        self.opened(self.reviewer(verdict="changes"), self.reviewer())
+        f = config.runs_dir() / "effort-2026-01-01.jsonl"
+        f.write_text(json.dumps({**json.loads(f.read_text()), "difficulty": 3}) + "\n")
+        self.allow("comment", "merge")
+        self.passes()
+        record = review.records()["https://github.com/acme/shop/pull/1"]
+        self.assertNotIn("answer", record)
+        self.assertEqual((record["final"], state.load()["acme/shop#1"]["status"]), ("merge", "merged"))
+
     def test_manual_merge_needs_the_second_reviewer(self):
         self.opened(self.reviewer())
         (self.tmp / "home" / "repos.json").write_text(json.dumps(

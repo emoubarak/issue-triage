@@ -1,6 +1,7 @@
 """The optional adapters, run as the loop runs them: a command, its input, its exit code. No GPU, no model."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,19 @@ for word in ("verdict: ", sys.stdin.read()): print(json.dumps({"type": "text", "
         silent = self.program("silent", "#!/bin/sh\nexit 0\n")
         self.assertEqual(self.run_("opencode_reviewer.py", "p/m", OPENCODE=silent)[0], 1)
         self.assertEqual(self.run_("opencode_reviewer.py")[0], 1)
+
+    @unittest.skipUnless(shutil.which("bwrap"), "needs bubblewrap")
+    def test_codex_agent(self):
+        fake = self.program("codex", '''#!/usr/bin/env python3
+import os, sys
+assert "OPENAI_API_KEY" not in os.environ
+print(sys.argv[sys.argv.index("-s") + 1], sys.argv[sys.argv.index("-m") + 1], sys.stdin.read())
+''')
+        # the sandbox hides /tmp: the fake program lives in the working folder
+        env = {"CODEX": fake, "CODEX_HOME": str(self.dir), "OPENAI_API_KEY": "x", "XDG_RUNTIME_DIR": ""}
+        self.assertEqual(self.run_("codex_agent.py", "review", "m", given="hi", **env), (0, "read-only m hi\n"))
+        self.assertEqual(self.run_("codex_agent.py", "fix", "m", "low", given="hi", **env), (0, "workspace-write m hi\n"))
+        self.assertEqual(self.run_("codex_agent.py", "other", "m", **env)[0], 1)
 
     def test_agy_reviewer(self):
         fake = self.program("agy", '''#!/usr/bin/env python3

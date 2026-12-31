@@ -620,6 +620,18 @@ def judge(record, slot, chosen, system, message, verdicts, d, head, base, url, s
     return answer, who
 
 
+def hard_ticket(key):
+    """Difficulty 3 or more in the latest estimate: a first review would only add a call before the final one."""
+    repo, _, n = (key or "").rpartition("#")
+    if not n.isdigit():
+        return False
+    estimate = next((e for (r, m), e in state.estimates().items() if r.lower() == repo.lower() and int(m) == int(n)), {})
+    try:
+        return int(estimate.get("difficulty") or 0) >= 3
+    except (TypeError, ValueError):
+        return False
+
+
 def missing_items(answer):
     return [str(v.get("item")) for v in (answer or {}).get("checks") or [] if v.get("found") is False]
 
@@ -683,6 +695,9 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
             "Request \"changes\" if any private trace is present.\n"
         )
     answer, who = None, None
+    if not record.get("second_required") and "answer" not in record and engine.configured(reviewers["second"]) \
+            and hard_ticket(key):
+        record["second_required"] = "hard ticket: the final review judges it directly, there was no first review"
     if not record.get("second_required"):
         answer, who = judge(record, "first", reviewers["first"], FIRST_SYSTEM, message, FIRST_VERDICTS, d, head, base,
                             url, say, name, False)
