@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -27,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import engine  # noqa: E402
-from loop import chain, sandbox  # noqa: E402
+from loop import chain, sandbox, settings  # noqa: E402
 import retry  # noqa: E402
 import similar  # noqa: E402
 
@@ -229,12 +230,22 @@ def read_json(text):
     raise ValueError(f"answer without JSON: {text[:200]!r}")
 
 
+def gpu_ready():
+    """[loop.gate] ready: exits 0 when the machine can take local work (true without a gate)."""
+    command = settings.loop()["gate"]["ready"]
+    return not command or subprocess.run([os.path.expanduser(x) for x in command], capture_output=True).returncode == 0
+
+
 def ask_chain(entries, system, content, max_tokens=1500):
     """The first entry of the triage chain that answers: read-only adapters for cloud models, [model] for local."""
     last = None
     for entry in entries:
         try:
             if entry["kind"] == "local":
+                # started in the cloud, so nothing holds the GPU for this run: ask before falling back to it
+                if chain.has_frontier(entries[:1]) and not gpu_ready():
+                    last = retry.Transient("cloud models unavailable and the local GPU is busy")
+                    continue
                 return ask(system, content, max_tokens)
             spec = chain.reviewer_spec(entry)
             if not spec:

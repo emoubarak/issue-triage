@@ -335,7 +335,7 @@ const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const TABS = ["activity", "projects", "models"];
 const CHAIN_DEFS = [
-  ["triage_chain", "Triage", "Reads each issue and estimates its difficulty."],
+  ["triage_chain", "Triage", "Loop and scheduled triage. First is the default, the rest are fallbacks."],
   ["fix_chain", "Easy fix", "Difficulty 1-2. A failed attempt moves to the next model."],
   ["fix_hard_chain", "Hard fix", "Difficulty 3-4. Empty: the cloud models of Easy fix."],
   ["review_first_chain", "Review, first pass", "Blind code and symbol check before merge."],
