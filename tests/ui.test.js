@@ -193,9 +193,9 @@ test("Models: grouped picker, dirty state, add/remove with Undo, save payload", 
   key(pick, "ArrowDown");
   const menu = p.d.querySelector("#pickMenu");
   assert.ok(menu);
-  assert.deepStrictEqual([...menu.querySelectorAll(".pgrp")].map(g => g.textContent), ["Local GPU", "OpenCode Go", "OpenRouter", "Claude", "Antigravity"]);
+  assert.deepStrictEqual([...menu.querySelectorAll(".pgrp")].map(g => g.textContent), ["Local GPU", "OpenCode Go", "OpenRouter", "Claude", "ChatGPT (Codex)", "Antigravity"]);
   key(menu, "End");
-  assert.strictEqual(menu.getAttribute("aria-activedescendant"), "pickOpt-14");
+  assert.strictEqual(menu.getAttribute("aria-activedescendant"), "pickOpt-17");
   key(menu, "Enter");
   await tick();
   assert.strictEqual(p.d.querySelector(".pick[data-pick='model:fix_chain:0'] .pv").textContent, "Gemini 4 Neon");

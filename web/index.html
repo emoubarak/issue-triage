@@ -1033,6 +1033,7 @@ function providerName(v) {
   if (s.startsWith("openrouter/")) return "OpenRouter";
   if (s.startsWith("claude:")) return "Claude";
   if (s.startsWith("agy:")) return "Antigravity";
+  if (s.startsWith("codex:")) return "ChatGPT";
   return "Custom";
 }
 function chainHTML(L, key, title, sub) {
