@@ -136,8 +136,6 @@ def collect(asked=()):
                                    "fix_chain": lu.get("fix_chain") or cfg_loop.get("fix_chain") or "",
                                    "review_first_chain": lu.get("review_first_chain") or cfg_loop.get("review_first_chain") or "",
                                    "review_second_chain": lu.get("review_second_chain") or cfg_loop.get("review_second_chain") or "",
-                                   # read by scripts outside the loop (routines); the loop itself ignores them
-                                   **{k: lu.get(k) or "" for k in ("task_seo_chain", "task_seo_writer_chain", "task_video_chain", "task_backlinks_chain", "task_repair_chain")},
                                    "frontier_daily_limit": chain.frontier_daily_limit(),
                                    "frontier_used_today": chain.frontier_used_today(),
                                    "external_pr_review": external.mode(),

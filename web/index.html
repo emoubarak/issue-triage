@@ -339,14 +339,7 @@ const CHAIN_DEFS = [
   ["review_first_chain", "Review, first pass", "Blind code and symbol check before merge."],
   ["review_second_chain", "Review, second pass", "Escalations, large diffs and sensitive safeguards."],
 ];
-const TASK_DEFS = [
-  ["task_seo_chain", "SEO", "Weekly article routine: research, checks, publishing."],
-  ["task_seo_writer_chain", "SEO writing", "Writes the article body."],
-  ["task_video_chain", "Video", "Nightly and two-day video routines."],
-  ["task_backlinks_chain", "Backlinks", "Weekly link exchange routine."],
-  ["task_repair_chain", "Repair", "Fixes a routine that failed."],
-];
-const CHAIN_KEYS = [...CHAIN_DEFS, ...TASK_DEFS].map(d => d[0]);
+const CHAIN_KEYS = CHAIN_DEFS.map(d => d[0]);
 const MODEL_GROUPS = [
   ["Local GPU", [
     ["local:local-model", "Local default (llama-swap)"],
@@ -1018,11 +1011,10 @@ function modelLabel(v) {
   for (const [, items] of MODEL_GROUPS) for (const [val, label] of items) if (val === base) return level ? `${label} (${level})` : label;
   return String(v || "");
 }
-function modelOptions(base, cloudOnly) {
+function modelOptions(base) {
   const opts = [];
   if (base && !ALL_MODELS.has(base)) opts.push({ v: base, l: base, g: "Custom" });
   for (const [grp, items] of MODEL_GROUPS) {
-    if (cloudOnly && grp === "Local GPU") continue;
     for (const [v, l] of items) opts.push({ v, l, g: grp });
   }
   return opts;
@@ -1041,7 +1033,7 @@ function chainHTML(L, key, title, sub) {
   const steps = items.length ? items.map((v, i) => { const [base, level] = splitModel(v); return `<div class="step">
       <span class="step-num" aria-hidden="true">${i + 1}</span>
       <div class="step-main">
-        ${pickHTML(`model:${key}:${i}`, modelOptions(base, key.startsWith("task_")), base, { className: "model-pick", label: `Model ${i + 1} for ${title}` })}
+        ${pickHTML(`model:${key}:${i}`, modelOptions(base), base, { className: "model-pick", label: `Model ${i + 1} for ${title}` })}
         ${levelsFor(base).length ? pickHTML(`level:${key}:${i}`, levelOptions(base, level), level, { className: "level-pick", label: `Reasoning of model ${i + 1} for ${title}` }) : ""}
         <span class="step-prov">${esc(providerName(v))}</span>
       </div>
@@ -1068,7 +1060,7 @@ function paintModels(L) {
       <div class="vact"><span class="save-state" id="saveState" aria-live="polite"></span><button type="button" class="btn pri" id="saveChains" aria-describedby="saveState">Save changes</button></div>
     </div>
     <div class="mcols">
-      <div class="col-main"><section class="panel" aria-label="Fallback chains">${cards}</section><section class="panel" aria-label="Routine chains">${TASK_DEFS.map(([key, title, sub]) => chainHTML(L, key, title, sub)).join("")}</section></div>
+      <div class="col-main"><section class="panel" aria-label="Fallback chains">${cards}</section></div>
       <aside class="col-side"><div class="panel sticky">
         <div class="phead"><h3>Guardrails</h3></div>
         <div class="gbody">
@@ -1169,7 +1161,7 @@ document.addEventListener("click", async e => {
     const key = cadd.dataset.cadd;
     const list = chainList(DATA.loop || {}, key);
     const used = list.map(v => splitModel(v)[0]);
-    const next = Array.from(ALL_MODELS).find(m => !used.includes(m) && !(key.startsWith("task_") && m.startsWith("local:"))) || "opencode-go/deepseek-v4.1-flash";
+    const next = Array.from(ALL_MODELS).find(m => !used.includes(m)) || "opencode-go/deepseek-v4.1-flash";
     list.push(defaultModel(next));
     FOCUS_AFTER = `[data-pick="model:${key}:${list.length - 1}"]`;
     paint();
@@ -1217,7 +1209,6 @@ document.addEventListener("click", async e => {
       fix_chain: chainList(L, "fix_chain").join(", "),
       review_first_chain: chainList(L, "review_first_chain").join(", "),
       review_second_chain: chainList(L, "review_second_chain").join(", "),
-      ...Object.fromEntries(TASK_DEFS.map(([k]) => [k, chainList(L, k).join(", ")])),
       frontier_daily_limit: Math.max(0, Math.floor(Number(LIMIT_DRAFT || 0) || 0)),
     };
     const btn = e.target;
