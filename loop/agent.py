@@ -39,12 +39,12 @@ def patch_path(ident):
 
 
 def run(d, test, prompt, start=None, gate=None, repo=None, difficulty=1, skip_local=False, base_ref="origin/HEAD",
-        dry=False, cloud_gate=None):
+        dry=False, cloud_gate=None, after=None):
     """One attempt: (identifier, model name). `start`: diff of an earlier attempt, applied first and part of the new
     diff. `gate` stops local attempts (GPU/model busy or paused); `cloud_gate` stops cloud fallbacks (paused only).
     Tries entries in the configured fix chain in order, falling back automatically on usage limits or unavailability."""
     fix = settings.loop()["fix"]
-    entries = chain.select_fix_entries(repo, difficulty=difficulty, skip_local=skip_local)
+    entries = chain.select_fix_entries(repo, difficulty=difficulty, skip_local=skip_local, after=after)
     if not entries:
         raise Unavailable("daily frontier limit reached (and no local entry eligible)")
     last_err = None

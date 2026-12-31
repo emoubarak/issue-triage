@@ -361,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/chains":
             def update(loop):
-                for k in ("fix_chain", "review_first_chain", "review_second_chain"):
+                for k in ("triage_chain", "fix_chain", "fix_hard_chain", "review_first_chain", "review_second_chain"):
                     if k in body:
                         loop[k] = str(body[k] or "").strip()
                 if "frontier_daily_limit" in body:

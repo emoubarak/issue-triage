@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 import engine  # noqa: E402
-from loop import sandbox  # noqa: E402
+from loop import chain, sandbox  # noqa: E402
 import retry  # noqa: E402
 import similar  # noqa: E402
 
@@ -229,9 +229,32 @@ def read_json(text):
     raise ValueError(f"answer without JSON: {text[:200]!r}")
 
 
-def ask(system, content, max_tokens=1500):
-    """(JSON answer, token usage, model name). Transient errors are tried 3 times (30 s then 90 s apart)."""
+def ask_chain(entries, system, content):
+    """The first entry of the triage chain that answers: read-only adapters for cloud models, [model] for local."""
+    last = None
+    for entry in entries:
+        try:
+            if entry["kind"] == "local":
+                return ask(system, content)
+            spec = chain.reviewer_spec(entry)
+            if not spec:
+                continue
+            with tempfile.TemporaryDirectory() as empty:     # the issue text is untrusted
+                text = engine.ask(spec, f"{system}\n\n---\n\n{content}", 900, cwd=empty, env=sandbox.environment())
+            return read_json(text), {}, engine.name(spec)
+        except engine.EngineError as error:
+            last = (retry.Transient if error.limit else RuntimeError)(str(error))
+        except (OSError, RuntimeError, ValueError) as error:
+            last = error
+    raise last or RuntimeError("no usable model in the triage chain")
+
+
+def ask(system, content, max_tokens=1500, triage=False):
+    """(JSON answer, token usage, model name). Transient errors are tried 3 times (30 s then 90 s apart).
+    `triage`: a triage question, answered by the triage chain when one names a cloud model."""
     global _JSON_MODE
+    if triage and chain.has_frontier(chain.triage_chain()):
+        return ask_chain(chain.triage_chain(), system, content)
     chosen = config.load().get("engine") or {}
     if chosen.get("type") == "command":   # a command line agent instead of an endpoint
         try:
@@ -375,7 +398,7 @@ def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=Non
     code_head = built[4] if len(built) > 4 else None
     used_head = code_head or head or repo_head(d, base_ref)[0]
     (out / f"{n}.dossier.md").write_text(text)
-    v, usage, model = ask(SYSTEM, text)
+    v, usage, model = ask(SYSTEM, text, triage=True)
     if v.get("verdict") not in VERDICTS:   # it would fit no group of the queue
         raise RuntimeError(f"unexpected verdict: {str(v.get('verdict'))[:60]!r}")
     res = {"n": n, "title": t["title"], "commits": shas, "verdict": v, "model": model, "usage": [usage],
@@ -383,7 +406,8 @@ def triage_issue(repo, d, n, out, base_ref="origin/HEAD", head=None, fetched=Non
     if code_repo != repo:
         res["code_repo"] = code_repo
     if v.get("verdict") in CLOSING and int(v.get("close_score", 0)) >= 60:
-        counter, usage, _ = ask(COUNTER, f"{text}\n\n# Opinion of the first auditor\n{json.dumps(v)}", 600)
+        counter, usage, _ = ask(COUNTER, f"{text}\n\n# Opinion of the first auditor\n{json.dumps(v)}", 600,
+                                triage=True)
         res["counter"] = counter
         res["usage"].append(usage)
     res["closable"] = (v.get("verdict") in CLOSING and int(v.get("close_score", 0)) >= 80

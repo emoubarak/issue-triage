@@ -77,13 +77,23 @@ def _repo_ui(repo):
     return {}
 
 
-def fix_chain(repo=None):
-    """Effective fix chain for `repo`: per-repo UI override -> global UI -> config.toml [loop] fix_chain."""
-    raw = (_repo_ui(repo).get("fix_chain")
-           or _loop_ui().get("fix_chain")
-           or settings.loop().get("fix_chain")
-           or "")
+def fix_chain(repo=None, hard=False):
+    """Effective fix chain for `repo`: per-repo UI override -> global UI -> config.toml [loop] fix_chain.
+    `hard` (difficulty 3 and more): fix_hard_chain when one is set and the repository has no chain of its own."""
+    own = _repo_ui(repo).get("fix_chain")
+    raw = own or (hard and (_loop_ui().get("fix_hard_chain") or settings.loop().get("fix_hard_chain"))) or (
+        _loop_ui().get("fix_chain") or settings.loop().get("fix_chain") or "")
     return parse(raw)
+
+
+def triage_chain():
+    return parse(_loop_ui().get("triage_chain") or settings.loop().get("triage_chain") or "")
+
+
+def entry_name(entry):
+    """The model name an attempt records for this entry (see fix_command_spec)."""
+    kind, model = entry.get("kind"), entry.get("model") or ""
+    return model if kind == "opencode" else f"{kind}:{model}" if kind in ("claude", "agy") else ""
 
 
 def review_chains(repo=None):
@@ -132,17 +142,29 @@ def record_frontier(dry=False):
         state.write_json(_usage_file(), recent)
 
 
-def select_fix_entries(repo, difficulty=1, skip_local=False):
-    """Ordered fix entries to try for a ticket. Difficulty <= 2 starts with local (if present); difficulty >= 3 or
-    `skip_local` skips local entries to go straight to frontier models. Respects the daily frontier budget."""
-    entries = fix_chain(repo)
+def select_fix_entries(repo, difficulty=1, skip_local=False, after=None):
+    """Ordered fix entries to try for a ticket. Difficulty 1-2 takes the easy chain, 3 and more the hard one; without
+    a hard chain it takes the cloud entries of the easy one. `skip_local` drops local entries. `after`: the model
+    whose attempt failed, so the next one starts one step further (past the easy chain, on the hard one; past the
+    last entry, the last one again). Respects the daily frontier budget."""
+    hard = difficulty is not None and int(difficulty) >= 3
+    entries = fix_chain(repo, hard)
     if not entries:
         return [{"kind": "local", "model": "", "thinking": "", "raw": "local"}]
-    if skip_local or (difficulty is not None and int(difficulty) >= 3):
-        frontier = [e for e in entries if is_frontier(e)]
-        ordered = frontier if frontier else entries
-    else:
-        ordered = list(entries)
+    own_hard = hard and entries != fix_chain(repo)
+
+    def usable(items):
+        if skip_local or (hard and not own_hard):
+            return [e for e in items if is_frontier(e)] or items
+        return list(items)
+
+    ordered = usable(entries)
+    names = [entry_name(e) for e in ordered]
+    if after and after in names:
+        rest = ordered[names.index(after) + 1:]
+        if not rest and not hard:
+            rest = [e for e in usable(fix_chain(repo, True)) if entry_name(e) != after]
+        ordered = rest or ordered[-1:]
     if not frontier_allowed():
         ordered = [e for e in ordered if not is_frontier(e)]
     return ordered

@@ -198,7 +198,7 @@ def is_eligible_estimate(e, repo=None):
         int(e.get("difficulty") or 9) <= 4
         and not (e.get("blockers") or [])
         and e.get("verdict") in ("not_started", "partial", None)
-        and chain.has_frontier(chain.fix_chain(target_repo))
+        and (chain.has_frontier(chain.fix_chain(target_repo)) or chain.has_frontier(chain.fix_chain(target_repo, True)))
     )
 
 

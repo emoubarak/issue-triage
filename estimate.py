@@ -119,7 +119,7 @@ def estimate(repo, result, run, ctx, out, failed, code_repo=None, lock=None):
             print(msg, flush=True)
         return
     try:
-        e, _, model = ask(SYSTEM, ctx, 1200)
+        e, _, model = ask(SYSTEM, ctx, 1200, triage=True)
     except Exception as ex:
         e = {"error": str(ex)[:200], "transient": retry.transient(ex)}
         if e["transient"] and failed is not None:

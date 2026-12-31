@@ -84,6 +84,10 @@ def model_ready(wait=600):
     returns 502). False if it has not answered after `wait` seconds."""
     if (config.load().get("engine") or {}).get("type") == "command":
         return True
+    from loop import chain      # here: loop modules import this one
+    triage = chain.triage_chain()
+    if triage and chain.is_frontier(triage[0]):
+        return True
     model = config.load()["model"]
     body = {"model": model["name"], "messages": [{"role": "user", "content": "ok"}], "max_tokens": 1,
             **model["extra_body"]}

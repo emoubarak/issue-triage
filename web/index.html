@@ -335,7 +335,9 @@ const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const TABS = ["activity", "projects", "models"];
 const CHAIN_DEFS = [
-  ["fix_chain", "Fix chain", "Difficulty 1-2 starts on local; 3-4 goes straight to cloud."],
+  ["triage_chain", "Triage", "Reads each issue and estimates its difficulty."],
+  ["fix_chain", "Easy fix", "Difficulty 1-2. A failed attempt moves to the next model."],
+  ["fix_hard_chain", "Hard fix", "Difficulty 3-4. Empty: the cloud models of Easy fix."],
   ["review_first_chain", "Review, first pass", "Blind code and symbol check before merge."],
   ["review_second_chain", "Review, second pass", "Escalations, large diffs and sensitive safeguards."],
 ];
@@ -1206,6 +1208,8 @@ document.addEventListener("click", async e => {
   if (e.target.id === "saveChains" && DATA) {
     const L = DATA.loop || {};
     const payload = {
+      triage_chain: chainList(L, "triage_chain").join(", "),
+      fix_hard_chain: chainList(L, "fix_hard_chain").join(", "),
       fix_chain: chainList(L, "fix_chain").join(", "),
       review_first_chain: chainList(L, "review_first_chain").join(", "),
       review_second_chain: chainList(L, "review_second_chain").join(", "),

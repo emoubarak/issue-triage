@@ -235,12 +235,14 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
             """One run of the agent. The record changes only once it has run: a failed launch keeps the first diff and
             leaves the second chance unused."""
             nonlocal ident, model
+            retried = bool(auto_retry or second is not None or res.get("abandon")) and not res.get("rerun_agent")
+            failed = (model if model != "?" else (prev or {}).get("model")) if retried else None
             try:
                 ident, model = agent.run(
                     d, test, text, start, gate,
                     repo=code_repo, difficulty=e.get("difficulty", 1),
                     skip_local=bool(skip_local or auto_retry or second is not None or res.get("abandon")),
-                    base_ref=base_ref, dry=dry, cloud_gate=cloud_gate,
+                    base_ref=base_ref, dry=dry, cloud_gate=cloud_gate, after=failed,
                 )
             except agent.Unavailable:
                 raise
