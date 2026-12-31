@@ -71,6 +71,12 @@ def cut_reason():
     return paused()
 
 
+def triage_in_cloud():
+    """The triage chain starts on a cloud model: triage does not wait for the local GPU."""
+    first = chain.triage_chain()[:1]
+    return chain.has_frontier(first)
+
+
 def busy():
     """[loop] busy_lock: a lock file another job holds while the loop must wait."""
     name = settings.loop()["busy_lock"]
@@ -568,11 +574,12 @@ def continuous(repos, o, refresh_repos=None):
             report.say(f"- {datetime.now():%H:%M} code updated ({start_head[:7]} -> {cur_head[:7]}) but import check failed: staying on running code")
             start_head = cur_head
         if not o.no_entry and time.time() - last_entry >= o.entry_every * 60:
-            if why := ("busy lock held" if busy() else "") or not_ready():
+            cloud = triage_in_cloud()
+            if why := "" if cloud else ("busy lock held" if busy() else "") or not_ready():
                 print(f"entry deferred ({why}); continuing with ready candidates", flush=True)
             else:
                 try:
-                    entry(repos, state.load(), report.say, end, cut_reason)
+                    entry(repos, state.load(), report.say, end, paused if cloud else cut_reason)
                     last_entry = time.time()
                 except Cut as ex:
                     print(f"entry cut: {ex}", flush=True)
@@ -732,9 +739,10 @@ def one_pass(repos, o):
             time.sleep(60)
         return not paused()
 
-    if not o.no_entry and ready():
+    cloud = not o.no_entry and triage_in_cloud()
+    if not o.no_entry and (cloud or ready()):
         try:
-            entry(repos, state.load(), report.say, end.timestamp(), cut_reason)
+            entry(repos, state.load(), report.say, end.timestamp(), paused if cloud else cut_reason)
         except Cut as ex:
             report.say(f"- entry cut: {ex}")
     counts = {}

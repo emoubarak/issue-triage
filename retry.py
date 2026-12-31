@@ -85,8 +85,7 @@ def model_ready(wait=600):
     if (config.load().get("engine") or {}).get("type") == "command":
         return True
     from loop import chain      # here: loop modules import this one
-    triage = chain.triage_chain()
-    if triage and chain.is_frontier(triage[0]):
+    if chain.has_frontier(chain.triage_chain()):
         return True
     model = config.load()["model"]
     body = {"model": model["name"], "messages": [{"role": "user", "content": "ok"}], "max_tokens": 1,

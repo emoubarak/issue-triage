@@ -159,12 +159,15 @@ def select_fix_entries(repo, difficulty=1, skip_local=False, after=None):
         return list(items)
 
     ordered = usable(entries)
-    names = [entry_name(e) for e in ordered]
-    if after and after in names:
-        rest = ordered[names.index(after) + 1:]
-        if not rest and not hard:
-            rest = [e for e in usable(fix_chain(repo, True)) if entry_name(e) != after]
-        ordered = rest or ordered[-1:]
+    if after:
+        # the ladder a failed ticket climbs: its chain, then for an easy one what the hard chain adds
+        ladder = list(ordered)
+        if not hard:
+            known = {entry_name(e) for e in entries}
+            up = [e for e in fix_chain(repo, True) if is_frontier(e) and entry_name(e) not in known]
+            ladder = [e for e in ladder if is_frontier(e)] + up or ordered
+        names = [entry_name(e) for e in ladder]
+        ordered = (ladder[names.index(after) + 1:] or ladder[-1:]) if after in names else ladder
     if not frontier_allowed():
         ordered = [e for e in ordered if not is_frontier(e)]
     return ordered

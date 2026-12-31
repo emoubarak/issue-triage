@@ -87,6 +87,11 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertEqual(names(difficulty=1, skip_local=True, after="claude:claude-haiku-5-5"), ["p/strong", "p/stronger"])
         self.assertEqual(names(difficulty=4, after="p/strong"), ["p/stronger"])
         self.assertEqual(names(difficulty=4, after="p/stronger"), ["p/stronger"])
+        # an easy ticket that already climbed to the hard chain never goes back down
+        self.assertEqual(names(difficulty=1, skip_local=True, after="p/strong"), ["p/stronger"])
+        self.choices.write_text(json.dumps({"ui": {"loop": {"fix_chain": "local:m", "fix_hard_chain": "p/strong"}}}))
+        self.assertEqual(names(difficulty=1, skip_local=True, after="local-model"), ["p/strong"])
+        self.assertEqual(names(difficulty=1, skip_local=True), ["local"])   # busy, nothing failed: wait for it
 
     def test_chain_to_reviewer_nests_fallbacks(self):
         first, second = chain.review_chains("alice/tool")

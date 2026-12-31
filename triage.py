@@ -229,13 +229,13 @@ def read_json(text):
     raise ValueError(f"answer without JSON: {text[:200]!r}")
 
 
-def ask_chain(entries, system, content):
+def ask_chain(entries, system, content, max_tokens=1500):
     """The first entry of the triage chain that answers: read-only adapters for cloud models, [model] for local."""
     last = None
     for entry in entries:
         try:
             if entry["kind"] == "local":
-                return ask(system, content)
+                return ask(system, content, max_tokens)
             spec = chain.reviewer_spec(entry)
             if not spec:
                 continue
@@ -254,7 +254,7 @@ def ask(system, content, max_tokens=1500, triage=False):
     `triage`: a triage question, answered by the triage chain when one names a cloud model."""
     global _JSON_MODE
     if triage and chain.has_frontier(chain.triage_chain()):
-        return ask_chain(chain.triage_chain(), system, content)
+        return ask_chain(chain.triage_chain(), system, content, max_tokens)
     chosen = config.load().get("engine") or {}
     if chosen.get("type") == "command":   # a command line agent instead of an endpoint
         try:
