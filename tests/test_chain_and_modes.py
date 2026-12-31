@@ -78,7 +78,10 @@ class ChainAndModesTests(unittest.TestCase):
     def test_hard_chain_and_one_step_up_after_a_failure(self):
         self.choices.write_text(json.dumps({"ui": {"loop": {
             "fix_chain": "local:m, claude:claude-haiku-5-5:low", "fix_hard_chain": "p/strong, p/stronger"}}}))
-        names = lambda **kw: [chain.entry_name(e) or "local" for e in chain.select_fix_entries("alice/tool", **kw)]
+
+        def names(**kw):
+            return [chain.entry_name(e) or "local" for e in chain.select_fix_entries("alice/tool", **kw)]
+
         self.assertEqual(names(difficulty=1), ["local", "claude:claude-haiku-5-5"])
         self.assertEqual(names(difficulty=3), ["p/strong", "p/stronger"])
         self.assertEqual(names(difficulty=1, skip_local=True, after="claude:claude-haiku-5-5"), ["p/strong", "p/stronger"])
