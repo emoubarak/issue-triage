@@ -368,6 +368,9 @@ const MODEL_GROUPS = [
     ["codex:gpt-6.2-sol", "GPT-6.2 Sol"],
     ["codex:gpt-6.3-astra", "GPT-6.3 Astra"],
   ]],
+  ["Grok", [
+    ["grok:grok-4.7", "Grok 4.7"],
+  ]],
   ["Antigravity", [
     ["agy:gemini-4-hydrogen", "Gemini 4 Hydrogen"],
     ["agy:gemini-4-carbon", "Gemini 4 Carbon"],
@@ -378,7 +381,8 @@ const ALL_MODELS = new Set(MODEL_GROUPS.flatMap(([, items]) => items.map(([v]) =
 // Reasoning levels each model accepts (models.dev for OpenCode, `agy models`, `claude --help`, Codex's model list).
 function levelsFor(base) {
   if (base.startsWith("local:")) return [];
-  if (/^(claude|codex):/.test(base)) return ["low", "medium", "high", "xhigh", "max"];
+  if (base.startsWith("grok:")) return ["low", "medium", "high", "xhigh"];
+  if (/^(claude|codex|grok):/.test(base)) return ["low", "medium", "high", "xhigh", "max"];
   if (base.startsWith("agy:")) return base.includes("carbon") ? ["low", "medium", "high"] : ["low", "medium", "high", "xhigh"];
   if (base.includes("muse-ember")) return ["minimal", "low", "medium", "high", "xhigh", "max"];
   if (/^openrouter\/.*deepseek/.test(base)) return ["none", "low", "high", "max"];
@@ -388,13 +392,13 @@ function levelsFor(base) {
 // A chain entry carries its level: provider/model#level, claude:model:level, agy:model-level.
 function splitModel(v) {
   const rx = v.startsWith("agy:") ? /^(agy:.+?)[-:](low|medium|high|xhigh)$/
-    : /^(claude|codex):/.test(v) ? /^((?:claude|codex):[^:]+):(.+)$/ : /^([^#]+)#(.+)$/;
+    : /^(claude|codex|grok):/.test(v) ? /^((?:claude|codex|grok):[^:]+):(.+)$/ : /^([^#]+)#(.+)$/;
   const m = v.startsWith("local:") ? null : v.match(rx);
   return m ? [m[1], m[2]] : [v, ""];
 }
 function joinModel(base, level) {
   if (!level) return base;
-  return base + (base.startsWith("agy:") ? "-" : /^(claude|codex):/.test(base) ? ":" : "#") + level;
+  return base + (base.startsWith("agy:") ? "-" : /^(claude|codex|grok):/.test(base) ? ":" : "#") + level;
 }
 function defaultModel(base) {
   const level = base.startsWith("agy:") ? (base.includes("hydrogen") ? "low" : base.includes("carbon") ? "medium" : "high")
@@ -1034,6 +1038,7 @@ function providerName(v) {
   if (s.startsWith("claude:")) return "Claude";
   if (s.startsWith("agy:")) return "Antigravity";
   if (s.startsWith("codex:")) return "ChatGPT";
+  if (s.startsWith("grok:")) return "Grok";
   return "Custom";
 }
 function chainHTML(L, key, title, sub) {

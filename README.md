@@ -84,7 +84,7 @@ Not started: 1 | Unclear or low score: 0 | Errors: 0
 ## Key Features
 
 - **Model & agent agnostic**: plug in any CLI coding agent or OpenAI-compatible API endpoint. Python standard library only.
-- **Ordered fallback chains**: configure `triage_chain`, `fix_chain`, `fix_hard_chain`, `review_first_chain`, and `review_second_chain` across local GPUs and cloud providers. When the local GPU is busy or a provider hits a rate limit, it falls back immediately to the next model. Subscriptions work through their own CLI: `claude:<model>[:effort]`, `codex:<model>[:effort]` (ChatGPT login), `agy:<model>`.
+- **Ordered fallback chains**: configure `triage_chain`, `fix_chain`, `fix_hard_chain`, `review_first_chain`, and `review_second_chain` across local GPUs and cloud providers. When the local GPU is busy or a provider hits a rate limit, it falls back immediately to the next model. Subscriptions work through their own CLI: `claude:<model>[:effort]`, `codex:<model>[:effort]` (ChatGPT login), `grok:<model>[:effort]` (Grok or X login), `agy:<model>`.
 - **Difficulty routing**: difficulty 1-2 uses `fix_chain`, 3-4 uses `fix_hard_chain` (without one, the cloud models of `fix_chain`). A failed attempt starts the next one a model further, and never goes back down.
 - **Measured test proof**: every fix must include a test that **fails on the base commit** and **passes on the PR head**. Weakened existing tests or edits to generated files are rejected automatically.
 - **Per-repo merge modes**: set each repository to `auto-merge`, `pr-only` (holds PRs for manual release/staging with a configurable `base_branch` and `ready` label gate), or `off`.

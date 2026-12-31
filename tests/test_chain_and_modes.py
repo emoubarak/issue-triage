@@ -58,13 +58,15 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertNotIn("Bash", fix[fix.index("--tools") + 1])
         self.assertEqual(chain.reviewer_spec(entry)["command"][1:], ["claude-sonnet-5-6", "high"])
 
-    def test_codex_entries_read_for_a_review_and_write_for_a_fix(self):
-        entry, = chain.parse("codex:gpt-6.2-sol:medium")
-        self.assertTrue(chain.ENTRY_RX.match(entry["raw"]))
-        self.assertEqual(chain.entry_name(entry), "codex:gpt-6.2-sol")
-        for mode, spec in (("review", chain.reviewer_spec(entry)), ("fix", chain.fix_command_spec(entry, "/w"))):
-            self.assertEqual(spec["command"][1:], [mode, "gpt-6.2-sol", "medium"])
-            self.assertEqual(spec["name"], "codex:gpt-6.2-sol")
+    def test_codex_and_grok_entries_read_for_a_review_and_write_for_a_fix(self):
+        for name in ("codex:gpt-6.2-sol", "grok:grok-4.7"):
+            entry, = chain.parse(name + ":medium")
+            self.assertTrue(chain.ENTRY_RX.match(entry["raw"]))
+            self.assertEqual(chain.entry_name(entry), name)
+            for mode, spec in (("review", chain.reviewer_spec(entry)), ("fix", chain.fix_command_spec(entry, "/w"))):
+                self.assertTrue(spec["command"][0].endswith(f"/{entry['kind']}_agent.py"))
+                self.assertEqual(spec["command"][1:], [mode, entry["model"], "medium"])
+                self.assertEqual(spec["name"], name)
 
     def test_select_fix_entries_routes_by_difficulty_and_daily_cap(self):
         easy = chain.select_fix_entries("alice/tool", difficulty=2)

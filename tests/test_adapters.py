@@ -134,6 +134,23 @@ print(sys.argv[sys.argv.index("-s") + 1], sys.argv[sys.argv.index("-m") + 1], sy
         self.assertEqual(self.run_("codex_agent.py", "fix", "m", "low", given="hi", **env), (0, "workspace-write m hi\n"))
         self.assertEqual(self.run_("codex_agent.py", "other", "m", **env)[0], 1)
 
+    @unittest.skipUnless(shutil.which("bwrap"), "needs bubblewrap")
+    def test_grok_agent(self):
+        fake = self.program("grok", '''#!/usr/bin/env python3
+import os, sys
+assert "XAI_API_KEY" not in os.environ and os.environ["GROK_CLAUDE_HOOKS_ENABLED"] == "0"
+assert not os.listdir(os.path.expanduser("~/.claude")), "the owner's Claude folder is visible"
+print("allow all" if "--always-approve" in sys.argv else "ask", open(sys.argv[sys.argv.index("--prompt-file") + 1]).read())
+''')
+        (self.dir / ".claude").mkdir()
+        (self.dir / ".claude" / "CLAUDE.md").write_text("private")
+        env = {"GROK": fake, "GROK_HOME": str(self.dir), "XAI_API_KEY": "x", "XDG_RUNTIME_DIR": ""}
+        self.assertEqual(self.run_("grok_agent.py", "review", "m", given="hi", **env), (0, "ask hi\n"))
+        self.assertEqual(self.run_("grok_agent.py", "fix", "m", "low", given="hi", **env), (0, "allow all hi\n"))
+        out = self.program("out", "#!/bin/sh\necho 'Error: Not signed in.' >&2\nexit 1\n")
+        code, said = self.run_("grok_agent.py", "review", "m", **{**env, "GROK": out})
+        self.assertEqual((code, said.startswith("model unavailable")), (1, True))
+
     def test_agy_reviewer(self):
         fake = self.program("agy", '''#!/usr/bin/env python3
 import json, sys
