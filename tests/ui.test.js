@@ -195,12 +195,21 @@ test("Models: grouped picker, dirty state, add/remove with Undo, save payload", 
   assert.ok(menu);
   assert.deepStrictEqual([...menu.querySelectorAll(".pgrp")].map(g => g.textContent), ["Local GPU", "OpenCode Go", "OpenRouter", "Claude", "Antigravity"]);
   key(menu, "End");
-  assert.strictEqual(menu.getAttribute("aria-activedescendant"), "pickOpt-12");
+  assert.strictEqual(menu.getAttribute("aria-activedescendant"), "pickOpt-14");
   key(menu, "Enter");
   await tick();
-  assert.strictEqual(p.d.querySelector(".pick[data-pick='model:fix_chain:0'] .pv").textContent, "Gemini 4 Neon (high)");
+  assert.strictEqual(p.d.querySelector(".pick[data-pick='model:fix_chain:0'] .pv").textContent, "Gemini 4 Neon");
   assert.strictEqual(p.d.querySelector("#saveChains").disabled, false);
   assert.match(p.d.querySelector("#saveState").textContent, /Unsaved changes/);
+
+  const level = p.d.querySelector(".pick[data-pick='level:fix_chain:0']");
+  assert.strictEqual(level.querySelector(".pv").textContent, "High");
+  level.focus();
+  key(level, "ArrowDown");
+  key(p.d.querySelector("#pickMenu"), "Home");
+  key(p.d.querySelector("#pickMenu"), "Enter");
+  await tick();
+  assert.strictEqual(p.d.querySelector(".pick[data-pick='level:fix_chain:0'] .pv").textContent, "Low");
 
   const stepsBefore = p.d.querySelectorAll("[data-cdel='fix_chain']").length;
   click(p.d.querySelector("[data-cadd='fix_chain']"));
@@ -214,7 +223,7 @@ test("Models: grouped picker, dirty state, add/remove with Undo, save payload", 
   click(p.d.querySelector("#saveChains"));
   await tick();
   const call = p.calls.find(c => c.path === "/api/chains");
-  assert.ok(call.body.fix_chain.startsWith("agy:gemini-4-neon-high, "));
+  assert.ok(call.body.fix_chain.startsWith("agy:gemini-4-neon-low, "));
   assert.strictEqual(call.body.review_first_chain, "opencode-go/deepseek-v4.1-flash");
   assert.strictEqual(call.body.frontier_daily_limit, 0);
   assert.strictEqual(p.d.querySelector("#saveChains").disabled, true);

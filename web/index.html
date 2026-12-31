@@ -249,6 +249,7 @@ input[type="search"]:focus-visible,input[type="text"]:focus-visible,input[type="
 .step-num{width:22px;height:22px;border-radius:50%;background:var(--control);color:var(--muted);font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center}
 .step-main{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;min-width:0}
 .step-main .pick{flex:1 1 220px;min-width:0;max-width:360px}
+.step-main .level-pick{flex:0 1 170px}
 .step-prov{font-size:12px;color:var(--muted);white-space:nowrap}
 .step-acts{display:flex;gap:4px;align-items:center}
 .gbody{padding:12px 0 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
@@ -288,7 +289,7 @@ input[type="search"]:focus-visible,input[type="text"]:focus-visible,input[type="
   .check{width:100%}
   .step{grid-template-columns:22px minmax(0,1fr)}
   .step-acts{grid-column:1/-1;justify-content:flex-end}
-  .step-main .pick{flex-basis:100%;max-width:none}
+  .step-main .pick,.step-main .level-pick{flex-basis:100%;max-width:none}
   .step-prov{white-space:normal}
   .toast{left:12px;right:12px;bottom:12px;max-width:none}
 }
@@ -352,12 +353,14 @@ const MODEL_GROUPS = [
   ]],
   ["OpenCode Go", [
     ["opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
-    ["opencode-go/muse-ember-1.1#high", "Muse Ember 1.1 (high)"],
+    ["opencode-go/muse-ember-1.1", "Muse Ember 1.1"],
     ["opencode-go/glm-5.4", "GLM 5.4"],
+    ["opencode-go/kimi-k3.2-flash", "Kimi K3.2 Flash"],
   ]],
   ["OpenRouter", [
-    ["openrouter/deepseek-flash-latest", "DeepSeek Flash Latest"],
-    ["openrouter/muse-ember-1.1-vertex#high", "Muse Ember 1.1 Vertex (high)"],
+    ["openrouter/~deepseek/deepseek-flash-latest", "DeepSeek Flash Latest"],
+    ["openrouter/meta/muse-ember-1.1", "Muse Ember 1.1"],
+    ["openrouter/muse-ember-1.1-vertex", "Muse Ember 1.1 Vertex"],
   ]],
   ["Claude", [
     ["claude:claude-haiku-5-5", "Claude Haiku 5.5"],
@@ -366,12 +369,44 @@ const MODEL_GROUPS = [
     ["claude:claude-fable-5-2", "Claude Fable 5.2"],
   ]],
   ["Antigravity", [
-    ["agy:gemini-4-hydrogen-low", "Gemini 4 Hydrogen (low)"],
-    ["agy:gemini-4-carbon-medium", "Gemini 4 Carbon (medium)"],
-    ["agy:gemini-4-neon-high", "Gemini 4 Neon (high)"],
+    ["agy:gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+    ["agy:gemini-4-carbon", "Gemini 4 Carbon"],
+    ["agy:gemini-4-neon", "Gemini 4 Neon"],
   ]],
 ];
 const ALL_MODELS = new Set(MODEL_GROUPS.flatMap(([, items]) => items.map(([v]) => v)));
+// Reasoning levels each model accepts (models.dev for OpenCode, `agy models`, `claude --help`).
+function levelsFor(base) {
+  if (base.startsWith("local:")) return [];
+  if (base.startsWith("claude:")) return ["low", "medium", "high", "xhigh", "max"];
+  if (base.startsWith("agy:")) return base.includes("carbon") ? ["low", "medium", "high"] : ["low", "medium", "high", "xhigh"];
+  if (base.includes("muse-ember")) return ["minimal", "low", "medium", "high", "xhigh", "max"];
+  if (/^openrouter\/.*deepseek/.test(base)) return ["none", "low", "high", "max"];
+  if (/^opencode-go\/(deepseek|glm|kimi)/.test(base)) return ["low", "high", "max"];
+  return [];
+}
+// A chain entry carries its level: provider/model#level, claude:model:level, agy:model-level.
+function splitModel(v) {
+  const rx = v.startsWith("agy:") ? /^(agy:.+?)[-:](low|medium|high|xhigh)$/
+    : v.startsWith("claude:") ? /^(claude:[^:]+):(.+)$/ : /^([^#]+)#(.+)$/;
+  const m = v.startsWith("local:") ? null : v.match(rx);
+  return m ? [m[1], m[2]] : [v, ""];
+}
+function joinModel(base, level) {
+  if (!level) return base;
+  return base + (base.startsWith("agy:") ? "-" : base.startsWith("claude:") ? ":" : "#") + level;
+}
+function defaultModel(base) {
+  const level = base.startsWith("agy:") ? (base.includes("hydrogen") ? "low" : base.includes("carbon") ? "medium" : "high")
+    : base.includes("muse-ember") ? "high" : "";
+  return joinModel(base, level);
+}
+function levelOptions(base, level) {
+  const known = levelsFor(base);
+  const opts = base.startsWith("agy:") ? [] : [{ v: "", l: "Default reasoning" }];
+  if (level && !known.includes(level)) opts.push({ v: level, l: cap(level) });
+  return opts.concat(known.map(v => ({ v, l: v === "xhigh" ? "Extra high" : cap(v) })));
+}
 const VERDICTS = {
   merge: ["Merge", "ok"],
   ready_to_merge: ["Ready to merge", "ok"],
@@ -979,12 +1014,13 @@ function updateSaveState(L) {
   }
 }
 function modelLabel(v) {
-  for (const [, items] of MODEL_GROUPS) for (const [val, label] of items) if (val === v) return label;
+  const [base, level] = splitModel(String(v || ""));
+  for (const [, items] of MODEL_GROUPS) for (const [val, label] of items) if (val === base) return level ? `${label} (${level})` : label;
   return String(v || "");
 }
-function modelOptions(val, cloudOnly) {
+function modelOptions(base, cloudOnly) {
   const opts = [];
-  if (val && !ALL_MODELS.has(val)) opts.push({ v: val, l: val, g: "Custom" });
+  if (base && !ALL_MODELS.has(base)) opts.push({ v: base, l: base, g: "Custom" });
   for (const [grp, items] of MODEL_GROUPS) {
     if (cloudOnly && grp === "Local GPU") continue;
     for (const [v, l] of items) opts.push({ v, l, g: grp });
@@ -1002,10 +1038,11 @@ function providerName(v) {
 }
 function chainHTML(L, key, title, sub) {
   const items = chainList(L, key);
-  const steps = items.length ? items.map((v, i) => `<div class="step">
+  const steps = items.length ? items.map((v, i) => { const [base, level] = splitModel(v); return `<div class="step">
       <span class="step-num" aria-hidden="true">${i + 1}</span>
       <div class="step-main">
-        ${pickHTML(`model:${key}:${i}`, modelOptions(v, key.startsWith("task_")), v, { className: "model-pick", label: `Model ${i + 1} for ${title}` })}
+        ${pickHTML(`model:${key}:${i}`, modelOptions(base, key.startsWith("task_")), base, { className: "model-pick", label: `Model ${i + 1} for ${title}` })}
+        ${levelsFor(base).length ? pickHTML(`level:${key}:${i}`, levelOptions(base, level), level, { className: "level-pick", label: `Reasoning of model ${i + 1} for ${title}` }) : ""}
         <span class="step-prov">${esc(providerName(v))}</span>
       </div>
       <div class="step-acts">
@@ -1013,7 +1050,7 @@ function chainHTML(L, key, title, sub) {
         <button type="button" class="ibtn ghost" data-cmove="${key}" data-idx="${i}" data-dir="1" aria-label="Move model ${i + 1} down" title="Move down" ${i === items.length - 1 ? "disabled" : ""}>${si("down")}</button>
         <button type="button" class="ibtn ghost danger" data-cdel="${key}" data-idx="${i}" aria-label="Remove model ${i + 1}" title="Remove">${si("x")}</button>
       </div>
-    </div>`).join("") : `<p class="empty">No models configured. Use Add fallback to add one.</p>`;
+    </div>`; }).join("") : `<p class="empty">No models configured. Use Add fallback to add one.</p>`;
   return `<div class="chain">
     <div class="chead">
       <div><h3>${esc(title)}</h3><p class="csub">${esc(sub)}</p></div>
@@ -1131,8 +1168,9 @@ document.addEventListener("click", async e => {
   if (cadd && DATA) {
     const key = cadd.dataset.cadd;
     const list = chainList(DATA.loop || {}, key);
-    const next = Array.from(ALL_MODELS).find(m => !list.includes(m) && !(key.startsWith("task_") && m.startsWith("local:"))) || "opencode-go/deepseek-v4.1-flash";
-    list.push(next);
+    const used = list.map(v => splitModel(v)[0]);
+    const next = Array.from(ALL_MODELS).find(m => !used.includes(m) && !(key.startsWith("task_") && m.startsWith("local:"))) || "opencode-go/deepseek-v4.1-flash";
+    list.push(defaultModel(next));
     FOCUS_AFTER = `[data-pick="model:${key}:${list.length - 1}"]`;
     paint();
     return;
@@ -1216,12 +1254,22 @@ document.addEventListener("change", e => {
       saveRepo(repo, { mode: val });
       return;
     }
+    if (id.startsWith("level:") && DATA) {
+      const [, key, i] = id.split(":");
+      const list = chainList(DATA.loop || {}, key);
+      const next = joinModel(splitModel(list[i])[0], val);
+      if (list[i] === next) return;
+      list[i] = next;
+      FOCUS_AFTER = `[data-pick="${id}"]`;
+      paint();
+      return;
+    }
     if (id.startsWith("model:") && DATA) {
       const parts = id.split(":");
       const key = parts[1], i = Number(parts[2]);
       const list = chainList(DATA.loop || {}, key);
-      if (list[i] === val) return;
-      list[i] = val;
+      if (splitModel(list[i])[0] === val) return;
+      list[i] = defaultModel(val);
       FOCUS_AFTER = `[data-pick="${id}"]`;
       paint();
       return;
