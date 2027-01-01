@@ -99,6 +99,12 @@ def entry_name(entry):
     return model if kind == "opencode" else f"{kind}:{model}" if kind in ("claude", "codex", "grok", "agy") else ""
 
 
+def without_author(entries, model):
+    """A model does not review its own fix. The chain stays whole when it has nobody else."""
+    author = str(model or "").partition("#")[0]
+    return [e for e in entries if not author or entry_name(e).partition("#")[0] != author] or entries
+
+
 def review_chains(repo=None):
     """(first_entries, second_entries) from UI override or config.toml."""
     ru, lu, cfg = _repo_ui(repo), _loop_ui(), settings.loop()

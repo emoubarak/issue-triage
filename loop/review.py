@@ -647,7 +647,10 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     if repo.lower() in settings.never():
         return {"verdict": None, "action": "never reviewed here"}
     reviewers = dict(settings.loop()["review"])
-    c_first, c_second = chain.review_chains(repo)
+    everything = state.load()
+    key, n = ticket_of(url, view.get("headRefName"), everything)
+    ticket_record = everything.get(key) if key else None
+    c_first, c_second = (chain.without_author(c, (ticket_record or {}).get("model")) for c in chain.review_chains(repo))
     if spec := chain.chain_to_reviewer(c_first):
         reviewers["first"] = spec
     if spec := chain.chain_to_reviewer(c_second):
@@ -666,9 +669,6 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
         record["second_required"] = record.get("second_required") or f"label {old} of an earlier rule"
     if record.get("action"):
         return record
-    everything = state.load()
-    key, n = ticket_of(url, view.get("headRefName"), everything)
-    ticket_record = everything.get(key) if key else None
     key = key or (f"{repo}#{n}" if n else None)
     issue_repo = key.rpartition("#")[0] if key and "#" in key else repo
     cross_repo = issue_repo != repo

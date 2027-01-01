@@ -58,6 +58,14 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertNotIn("Bash", fix[fix.index("--tools") + 1])
         self.assertEqual(chain.reviewer_spec(entry)["command"][1:], ["claude-sonnet-5-6", "high"])
 
+    def test_a_model_does_not_review_its_own_fix(self):
+        names = lambda entries: [chain.entry_name(e) for e in entries]   # noqa: E731
+        both = chain.parse("opencode-go/muse-ember-1.1#high, grok:grok-4.7:high")
+        self.assertEqual(names(chain.without_author(both, "grok:grok-4.7")), ["opencode-go/muse-ember-1.1#high"])
+        self.assertEqual(names(chain.without_author(both, "opencode-go/muse-ember-1.1")), ["grok:grok-4.7"])
+        self.assertEqual(chain.without_author(both, None), both)
+        self.assertEqual(chain.without_author(both[1:], "grok:grok-4.7"), both[1:])
+
     def test_codex_and_grok_entries_read_for_a_review_and_write_for_a_fix(self):
         for name in ("codex:gpt-6.2-sol", "grok:grok-4.7"):
             entry, = chain.parse(name + ":medium")

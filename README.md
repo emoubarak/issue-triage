@@ -98,7 +98,7 @@ Every GitHub write is **disabled by default** and controlled by explicit environ
 
 - **No credentials in the sandbox**: `bwrap` isolates the agent clone and strips tokens (`GH_TOKEN`, `SSH_AUTH_SOCK`, merge flags).
 - **Hard & soft merge safeguards**: PRs touching sensitive config, payment/sending code, large diffs, or `pr-only` repos are never auto-merged.
-- **Two-stage review**: a first reviewer checks code and symbols without seeing comments; doubts or tripped safeguards escalate to a second reviewer or a human `go` label. A ticket of difficulty 3 or more goes straight to the second reviewer.
+- **Two-stage review**: a first reviewer checks code and symbols without seeing comments; doubts or tripped safeguards escalate to a second reviewer or a human `go` label. A ticket of difficulty 3 or more goes straight to the second reviewer. A model never reviews its own fix when the chain has another one.
 - **Public repo trust check**: on opted-in public repos, only issues authored by the repo owner or explicitly labelled `ready` / `agent-ok` by the owner are processed.
 
 ## Use
