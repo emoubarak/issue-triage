@@ -302,6 +302,8 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 step = "proof"
                 compared = checks.compare_base(d, rep.get("base") or base_ref, diff, test)
                 step = "agent"
+                if compared.get("not_runnable"):     # no model can repair that: no second attempt
+                    return [compared["detail"]], False, {}
                 if not compared["ok"]:
                     return ["test failing" + (f":\n{tail[-600:]}" if tail else "") +
                             f"\n(compared with the base: {compared['detail']})"], True, {}
@@ -320,6 +322,8 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
                 code, out = checks.replay(d, base, diff, test)
                 if code != 0:
                     compared = checks.compare_base(d, base, diff, test)
+                    if compared.get("not_runnable"):
+                        return [compared["detail"]], False, {}
                     if not compared["ok"]:
                         return [f"test failing (kept diff, replayed on {base[:8]}):\n{out[-600:]}"], True, {}
                     res["red_base"] = compared["detail"]

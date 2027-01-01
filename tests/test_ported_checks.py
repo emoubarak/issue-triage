@@ -1,5 +1,6 @@
 """Checks of a diff and of the choice of tickets, ported from the French fork."""
 import json
+import subprocess
 import unittest
 
 import common
@@ -95,6 +96,14 @@ class RedBase(unittest.TestCase):
         self.assertFalse(self.compare((1, self.out("crash\n", "")), base)["ok"])
         self.assertFalse(self.compare(("timeout", ""), base)["ok"])
 
+    def test_a_suite_missing_an_npm_package_is_not_a_red_base(self):
+        red = self.out("Error: Cannot find module 'jsdom'\n\u2716 tests/ui.test.js (22.1ms)\n", "")
+        r = self.compare((1, red), (1, red))
+        self.assertEqual((r["ok"], r.get("not_runnable")), (False, True))
+        self.assertIn("jsdom", r["detail"])
+        own = self.out("Error: Cannot find module './new.js'\n\u2716 tests/ui.test.js (22.1ms)\n", "")
+        self.assertTrue(self.compare((1, own), (1, own))["ok"])      # a file of the repository: an ordinary failure
+
     def test_output_without_any_name_is_refused(self):
         self.assertFalse(self.compare((1, "boom"), (1, "boom"))["ok"])
 
@@ -103,6 +112,26 @@ class RedBase(unittest.TestCase):
         s = checks.sequence("pytest -x tests && node --test")
         self.assertNotIn(" -x", s)
         self.assertEqual(s.count(checks.STEP), 4)
+
+
+class NodePackages(unittest.TestCase):
+    """The clone of a replay finds the npm packages installed in the owner's copy, and its diff stays clean."""
+
+    def test_replay_links_the_installed_packages(self):
+        tmp = common.use_config(self, loop={"fix": {**config.DEFAULTS["loop"]["fix"], "sandbox": "none"}})
+        d = tmp / "app"
+        for folder in (d, d / "web"):
+            (folder / "node_modules" / "dep").mkdir(parents=True)
+            (folder / "package.json").write_text("{}")
+        (d / "plain").mkdir()
+        (d / "plain" / "a.txt").write_text("x")
+        (d / ".gitignore").write_text("node_modules/\n")
+        for args in (["init", "-q"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "one"]):
+            subprocess.run(["git", "-C", str(d), *args], check=True)
+        code, out = checks.replay(str(d), "HEAD", "", "ls -d node_modules/dep web/node_modules/dep; git status --short; "
+                                  "git ls-files --others --exclude-standard")
+        self.assertEqual((code, out.split()), (0, ["node_modules/dep", "web/node_modules/dep"]))
 
 
 class Selection(unittest.TestCase):

@@ -103,6 +103,7 @@ def _command_entry(fix, entry, d, test, prompt, start, out, gate, base_ref="orig
     try:
         if error:
             raise RuntimeError(f"the earlier diff does not apply: {error}")
+        checks.link_node_modules(d, work)
         subprocess.run(["git", "-C", work, "remote", "remove", "origin"], check=True, capture_output=True)
         spec = chain.fix_command_spec(entry, work)
         if not spec:
@@ -146,6 +147,7 @@ def _command(fix, d, test, prompt, start, out, gate, base_ref="origin/HEAD"):
     try:
         if error:
             raise RuntimeError(f"the earlier diff does not apply: {error}")
+        checks.link_node_modules(d, work)
         # no remote: nothing to push to even if credentials were reachable
         subprocess.run(["git", "-C", work, "remote", "remove", "origin"], check=True, capture_output=True)
         wrap = sandbox.wrapper(fix["sandbox"], work, fix["writable"])

@@ -298,6 +298,8 @@ def measure(repo, d, head, base, diff, test):
         green, detail = True, f"the command passes on the head of the pull request ({head[:8]})"
     else:
         compared = checks.compare_base(d, base, diff, test)
+        if compared.get("not_runnable"):     # nothing measured: neither judged nor sent back to the agent
+            raise Later(compared["detail"])
         green = bool(compared["ok"])
         detail = compared["detail"] if green else (f"the command fails on the head ({head[:8]}, code {code}); compared "
                                                    f"with the base: {compared['detail']}")

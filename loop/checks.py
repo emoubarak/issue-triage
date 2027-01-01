@@ -28,6 +28,8 @@ NO_TESTS = re.compile(r"(^|\n)0 test file\(s\)")
 # failing tests named in an output: unittest, pytest short summary, node --test
 FAILURES = re.compile(r"^(?:(?:FAIL|ERROR): (?P<u>.+?)\s*$|(?:FAILED|ERROR) (?P<p>\S+::\S+|\S+\.py)\b"
                       r"|\s*not ok \d+ - (?P<n>.+?)(?:\s+#.*)?\s*$|\s*\u2716 (?P<s>.+?) \(\d[\d.]*ms\)\s*$)", re.M)
+# an npm package that is not installed (not a file of the repository, which a fix may add)
+MISSING = re.compile(r"Cannot find (?:module|package) '([^'./][^']*)'")
 STEP = "__agent_loop_step__"
 
 
@@ -140,6 +142,19 @@ def clone_at(d, rev, patch=""):
     return tmp, ""
 
 
+def link_node_modules(d, work):
+    """Give a clone of `d` the npm packages installed there, next to each package.json. Kept out of the clone's diff."""
+    listed = subprocess.run(["git", "-C", work, "ls-files", "--", "package.json", "*/package.json"],
+                            capture_output=True, text=True).stdout.splitlines()
+    for folder in {os.path.dirname(f) for f in listed}:
+        source, link = Path(d, folder, "node_modules").absolute(), Path(work, folder, "node_modules")
+        if source.is_dir() and not os.path.lexists(link):
+            link.symlink_to(source)
+            Path(work, ".git", "info").mkdir(exist_ok=True)
+            with open(Path(work, ".git", "info", "exclude"), "a") as f:
+                f.write(f"/{os.path.join(folder, 'node_modules')}\n")
+
+
 def run_shell(command, work, limit):
     """(exit code or "timeout", output) of a test command inside the sandbox; whatever it leaves running is killed."""
     fix = settings.loop()["fix"]
@@ -172,6 +187,7 @@ def replay(d, rev, patch, test, limit=900, full=False):
     try:
         if error:
             return None, error
+        link_node_modules(d, tmp)
         code, out = run_shell(re.sub(re.escape(d) + r"(?!/node_modules\b)", lambda _: tmp, test) if d else test,
                               tmp, limit)
         return code, out if full else out[-2000:]
@@ -231,6 +247,9 @@ def compare_base(d, rev, diff, test):
     base_code, base_out = replay(d, rev, "", seq, full=True)
     if base_code in (0, "timeout", None):
         return {"ok": False, "detail": f"the base {rev[:8]} passes (or could not be replayed): the fix breaks it"}
+    if missing := MISSING.search(base_out):      # the file never ran: its failure says nothing about the fix
+        return {"ok": False, "not_runnable": True, "detail": f"the suite cannot run here: npm package "
+                f"{missing.group(1)} is not installed in {d} (npm ci there)"}
     with_fix, base = steps(out), steps(base_out)
     for k, (red, names) in with_fix.items():
         if red and not base.get(k, (False, set()))[0]:
