@@ -30,9 +30,9 @@ class ChainAndModesTests(unittest.TestCase):
             'allow_public_opted_in = true\n'
         )
         self.env = mock.patch.dict(os.environ, {
-            "ISSUE_TRIAGE_CONFIG": str(self.cfg_path),
-            "ISSUE_TRIAGE_HOME": str(self.home),
-            "ISSUE_TRIAGE_ALLOW_PUBLIC": "1",
+            "AGENT_LOOP_CONFIG": str(self.cfg_path),
+            "AGENT_LOOP_HOME": str(self.home),
+            "AGENT_LOOP_ALLOW_PUBLIC": "1",
         })
         self.env.start()
         config.load.cache_clear()
@@ -147,7 +147,7 @@ class ChainAndModesTests(unittest.TestCase):
 
         # Safeguards must hold pr-only repos from auto-merge
         view = {"labels": [], "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
-                "statusCheckRollup": [], "commits": [{"messageBody": "Written by issue-triage"}],
+                "statusCheckRollup": [], "commits": [{"messageBody": "Written by agent-loop"}],
                 "comments": [], "reviews": []}
         g = review.safeguards("acme-org/app", {}, view, "", {"green": True, "proof": {"ok": True, "measured": True}}, {})
         self.assertTrue(any("pr-only" in x for x in g["hold"]))

@@ -14,13 +14,13 @@ them: copy one, or name it in your configuration. Each reads its settings from i
 
 ```toml
 [loop]
-pause_command = ["~/src/issue-triage/adapters/routines_paused.py", "my-task"]
+pause_command = ["~/src/agent-loop/adapters/routines_paused.py", "my-task"]
 [loop.gate]
-ready = ["~/src/issue-triage/adapters/gpu_gate.py", "ready"]
-watch = ["~/src/issue-triage/adapters/gpu_gate.py", "watch"]
+ready = ["~/src/agent-loop/adapters/gpu_gate.py", "ready"]
+watch = ["~/src/agent-loop/adapters/gpu_gate.py", "watch"]
 [loop.review]
 sandbox = "none"      # these reviewers only get reading tools
-first = { type = "command", command = ["~/src/issue-triage/adapters/opencode_reviewer.py", "provider/model"] }
+first = { type = "command", command = ["~/src/agent-loop/adapters/opencode_reviewer.py", "provider/model"] }
 ```
 
 A reviewer takes the prompt on stdin, prints the model's answer on stdout and exits non-zero without an answer.

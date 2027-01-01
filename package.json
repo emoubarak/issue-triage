@@ -1,8 +1,8 @@
 {
-  "name": "issue-triage-web",
+  "name": "agent-loop-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Browser tests for the issue-triage web UI",
+  "description": "Browser tests for the agent-loop web UI",
   "scripts": {
     "test": "node --test tests/ui.test.js"
   },

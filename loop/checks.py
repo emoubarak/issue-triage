@@ -28,7 +28,7 @@ NO_TESTS = re.compile(r"(^|\n)0 test file\(s\)")
 # failing tests named in an output: unittest, pytest short summary, node --test
 FAILURES = re.compile(r"^(?:(?:FAIL|ERROR): (?P<u>.+?)\s*$|(?:FAILED|ERROR) (?P<p>\S+::\S+|\S+\.py)\b"
                       r"|\s*not ok \d+ - (?P<n>.+?)(?:\s+#.*)?\s*$|\s*\u2716 (?P<s>.+?) \(\d[\d.]*ms\)\s*$)", re.M)
-STEP = "__issue_triage_step__"
+STEP = "__agent_loop_step__"
 
 
 def test_command(cfg, files):

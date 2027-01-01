@@ -132,7 +132,7 @@ def staging_verify(repo, cfg, title):
     if not Path(exe).exists():
         return {"ran": False, "ok": True, "detail": f"browser admin not found: {admin}", "output": ""}
     try:
-        add = subprocess.run([exe, "task", "add", prof, f"[issue-triage] {title[:80]}", "--quiet"],
+        add = subprocess.run([exe, "task", "add", prof, f"[agent-loop] {title[:80]}", "--quiet"],
                              capture_output=True, text=True, timeout=30)
         m = re.search(r"\b(\d+)\b", add.stdout or "")
         if add.returncode != 0 or not m:

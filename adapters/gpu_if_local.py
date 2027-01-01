@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a triage command behind the GPU wrapper only when triage starts on the local model.
 
-Usage: gpu_if_local.py WRAPPER... ::: COMMAND...   (e.g. egpu usage -- ::: issue-triage run)
+Usage: gpu_if_local.py WRAPPER... ::: COMMAND...   (e.g. egpu usage -- ::: agent-loop run)
 """
 import os
 import sys

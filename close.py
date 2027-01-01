@@ -2,11 +2,11 @@
 """Optional: close the issues that the latest triage marks closable.
 
     close.py            # dry run: print what would be closed
-    ISSUE_TRIAGE_ALLOW_CLOSE=1 ISSUE_TRIAGE_ALLOW_COMMENT=1 close.py
+    AGENT_LOOP_ALLOW_CLOSE=1 AGENT_LOOP_ALLOW_COMMENT=1 close.py
 
 Only repositories listed in [close] repos are touched. An issue there is closed only if its latest triage says closable (both passes agree), it is still open, it was not updated
 since that triage, and it is not in <runs_dir>/closed.json: what this tool closed, so reopening an issue is final.
-Add keys there for issues it must never close. Without ISSUE_TRIAGE_ALLOW_CLOSE nothing is written.
+Add keys there for issues it must never close. Without AGENT_LOOP_ALLOW_CLOSE nothing is written.
 """
 import json
 import sys
@@ -40,7 +40,7 @@ def latest_closable(runs):
 def comment_body(result):
     verdict = result.get("verdict", {})
     evidence = [str(x)[:300] for x in (verdict.get("evidence") or [])[:6]]
-    return (f"Closed by issue-triage: the triage and its counter-argument pass conclude **{verdict.get('verdict')}** "
+    return (f"Closed by agent-loop: the triage and its counter-argument pass conclude **{verdict.get('verdict')}** "
             f"(close score {int(verdict.get('close_score') or 0)}).\n\n{str(verdict.get('reason') or '')[:1000]}\n" +
             ("\nEvidence:\n" + "\n".join(f"- {e}" for e in evidence) + "\n" if evidence else "") +
             f"\nReopen it if this is wrong. Model: `{result.get('model', '?')}`.")

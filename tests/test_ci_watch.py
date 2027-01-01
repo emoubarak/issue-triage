@@ -20,11 +20,11 @@ class CiWatchTest(unittest.TestCase):
         self.cfg = Path(self.tmp.name) / "config.toml"
         self.cfg.write_text('[output]\nruns_dir = "runs"\n[loop]\nci_watch = true\n')
         self.env = mock.patch.dict(os.environ, {
-            "ISSUE_TRIAGE_CONFIG": str(self.cfg),
-            "ISSUE_TRIAGE_HOME": self.tmp.name,
-            "ISSUE_TRIAGE_ALLOW_PR": "1",
-            "ISSUE_TRIAGE_ALLOW_CLOSE": "1",
-            "ISSUE_TRIAGE_ALLOW_COMMENT": "1",
+            "AGENT_LOOP_CONFIG": str(self.cfg),
+            "AGENT_LOOP_HOME": self.tmp.name,
+            "AGENT_LOOP_ALLOW_PR": "1",
+            "AGENT_LOOP_ALLOW_CLOSE": "1",
+            "AGENT_LOOP_ALLOW_COMMENT": "1",
         })
         self.env.start()
         self.addCleanup(self.env.stop)

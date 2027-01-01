@@ -164,7 +164,7 @@ class Reviews(World):
                                 "refs/heads/agent/1-add-returns-the-wrong-sum"], check=True)
                 self.opened(first, self.reviewer())
                 self.assertIn("second", self.passes())
-                for name in [k for k in os.environ if k.startswith("ISSUE_TRIAGE_ALLOW_")]:
+                for name in [k for k in os.environ if k.startswith("AGENT_LOOP_ALLOW_")]:
                     del os.environ[name]
 
     def test_size_manual_merge_and_sensitive_file_need_the_second(self):

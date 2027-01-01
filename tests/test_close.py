@@ -25,8 +25,8 @@ class Close(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        os.environ.pop("ISSUE_TRIAGE_ALLOW_CLOSE", None)
-        os.environ.pop("ISSUE_TRIAGE_ALLOW_COMMENT", None)
+        os.environ.pop("AGENT_LOOP_ALLOW_CLOSE", None)
+        os.environ.pop("AGENT_LOOP_ALLOW_COMMENT", None)
 
     def gh(self, cmd, cwd=None, check=False, attempts=4):
         if cmd[:3] == ["gh", "issue", "view"]:
@@ -57,13 +57,13 @@ class Close(unittest.TestCase):
 
     def test_close_without_comment_flag(self):
         self.triaged(1)
-        os.environ["ISSUE_TRIAGE_ALLOW_CLOSE"] = "1"
+        os.environ["AGENT_LOOP_ALLOW_CLOSE"] = "1"
         self.assertEqual(self.run_close(), ["acme/shop#1"])
         self.assertEqual(self.calls, [["gh", "issue", "close", "1"]])
 
     def test_comment_then_close_once(self):
         self.triaged(1)
-        os.environ.update(ISSUE_TRIAGE_ALLOW_CLOSE="1", ISSUE_TRIAGE_ALLOW_COMMENT="1")
+        os.environ.update(AGENT_LOOP_ALLOW_CLOSE="1", AGENT_LOOP_ALLOW_COMMENT="1")
         self.run_close()
         self.assertEqual([c[2] for c in self.calls], ["comment", "close"])
         self.calls.clear()
@@ -71,7 +71,7 @@ class Close(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_guards(self):
-        os.environ["ISSUE_TRIAGE_ALLOW_CLOSE"] = "1"
+        os.environ["AGENT_LOOP_ALLOW_CLOSE"] = "1"
         self.triaged(1, age=100)
         self.triaged(1, closable=False, day="2026-01-02")   # newer triage says no
         self.triaged(2, repo="acme_unlisted")

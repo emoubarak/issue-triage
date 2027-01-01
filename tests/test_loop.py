@@ -40,7 +40,7 @@ class World(unittest.TestCase):
         (bin_ / "gh").symlink_to(Path(__file__).with_name("fake_gh.py"))
         env = {"PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "FAKE_GH": str(self.tmp),
                "GIT_CONFIG_GLOBAL": str(self.tmp / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
-               "GH_CONFIG_DIR": str(self.tmp / "none"), "ISSUE_TRIAGE_HOME": str(self.tmp / "home")}
+               "GH_CONFIG_DIR": str(self.tmp / "none"), "AGENT_LOOP_HOME": str(self.tmp / "home")}
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
@@ -141,7 +141,8 @@ class Repositories(World):
         self.assertEqual(self.written(), [])
 
     def test_never_and_switches(self):
-        self.assertEqual(settings.excluded("emoubarak/issue-triage"), "never")
+        for name in ("mahdidaemon/agent-loop", "mahdidaemon/issue-triage", "emoubarak/issue-triage"):
+            self.assertEqual(settings.excluded(name), "never")
         config.load()["loop"]["never"] = ["acme/shop"]
         (self.tmp / "home" / "choices.json").write_text(json.dumps({"ui": {"loop": {"on": ["acme/shop"]}}}))
         config.load()["loop"]["choices_file"] = "choices.json"
@@ -181,9 +182,9 @@ class Ticket(World):
         self.assertEqual(self.one_ticket()["status"], "already_closed")
 
     def test_the_agent_gets_no_credentials(self):
-        os.environ.update(GH_TOKEN="x", ISSUE_TRIAGE_ALLOW_MERGE="1", SSH_AUTH_SOCK="/x")
+        os.environ.update(GH_TOKEN="x", AGENT_LOOP_ALLOW_MERGE="1", SSH_AUTH_SOCK="/x")
         env = sandbox.environment()
-        for name in ("GH_TOKEN", "SSH_AUTH_SOCK", "ISSUE_TRIAGE_ALLOW_MERGE"):
+        for name in ("GH_TOKEN", "SSH_AUTH_SOCK", "AGENT_LOOP_ALLOW_MERGE"):
             self.assertNotIn(name, env)
         self.assertNotEqual(env["GIT_CONFIG_GLOBAL"], str(self.tmp / "gitconfig"))
 
@@ -224,7 +225,7 @@ class Fixes(World):
         folder.mkdir(parents=True)
         (folder / "1.json").write_text(json.dumps({"n": 1, "title": "sum", "verdict": {"verdict": "done"}}))
         out = subprocess.run([sys.executable, str(common.ROOT / "estimate.py"), "2026-02-02"], capture_output=True,
-                             text=True, env={**os.environ, "ISSUE_TRIAGE_CONFIG": str(self.config_file())})
+                             text=True, env={**os.environ, "AGENT_LOOP_CONFIG": str(self.config_file())})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(state.candidates({}, settings.repositories()), [])
 

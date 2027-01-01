@@ -115,7 +115,7 @@ def watch(module, a):
         if not ok:
             return f"GPU wanted back: {why}"
         why = ram_pressure(module)
-        path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "issue-triage-ram-low")
+        path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "agent-loop-ram-low")
         if low_since(why, path, time.time()) >= PRESSURE_S:
             return why
     # the loop has one request at a time: a second one is somebody else's

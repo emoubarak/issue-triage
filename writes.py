@@ -1,5 +1,5 @@
 """The only module that writes to GitHub. Every kind of write has its own environment variable, all unset by default:
-ISSUE_TRIAGE_ALLOW_PUSH, _PR, _COMMENT, _LABEL, _CLOSE, _MERGE.
+AGENT_LOOP_ALLOW_PUSH, _PR, _COMMENT, _LABEL, _CLOSE, _MERGE.
 
 Comments and issue closing are also used by close.py on the repositories the owner listed. Everything the fix loop does
 (push, pull request, label, merge, closing a pull request) additionally requires a private or internal repository,
@@ -11,7 +11,7 @@ import re
 
 import retry
 
-FLAGS = {kind: f"ISSUE_TRIAGE_ALLOW_{kind.upper()}" for kind in ("push", "pr", "comment", "label", "close", "merge", "public")}
+FLAGS = {kind: f"AGENT_LOOP_ALLOW_{kind.upper()}" for kind in ("push", "pr", "comment", "label", "close", "merge", "public")}
 
 
 def allowed(kind):
@@ -47,7 +47,7 @@ def _private(repo):
 
 
 def comment_pr_public(url, body):
-    """Post an explicit external pre-review comment on a public PR (only when ISSUE_TRIAGE_ALLOW_COMMENT=1)."""
+    """Post an explicit external pre-review comment on a public PR (only when AGENT_LOOP_ALLOW_COMMENT=1)."""
     _write("comment", ["gh", "pr", "comment", url, "--body", body])
 
 
@@ -78,7 +78,7 @@ def issue_close(repo, number, completed):
 
 
 def issue_create(repo, title, body, labels=()):
-    """Create a GitHub issue on a writable repo (gated by ISSUE_TRIAGE_ALLOW_PR=1)."""
+    """Create a GitHub issue on a writable repo (gated by AGENT_LOOP_ALLOW_PR=1)."""
     _gate("pr")
     _private(repo)
     args = ["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body]
@@ -129,7 +129,7 @@ def label_create(repo, name, color, description):
 
 
 def issue_labels(repo, number, add=(), remove=()):
-    """Add/remove labels on an issue (creates missing status labels quietly). Best-effort when ISSUE_TRIAGE_ALLOW_LABEL=1."""
+    """Add/remove labels on an issue (creates missing status labels quietly). Best-effort when AGENT_LOOP_ALLOW_LABEL=1."""
     if not allowed("label"):
         return
     _private(repo)

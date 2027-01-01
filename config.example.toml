@@ -1,4 +1,4 @@
-# `issue-triage install` copies this to ~/.config/issue-triage/config.toml. ISSUE_TRIAGE_CONFIG points to another file.
+# `agent-loop install` copies this to ~/.config/agent-loop/config.toml. AGENT_LOOP_CONFIG points to another file.
 # Nothing has a default model: fill [engine] or [model].
 
 [engine]
@@ -56,9 +56,9 @@ repos = []
 
 [output]
 runs_dir = "runs"
-index_db = "~/.local/share/issue-triage/similar.sqlite"
+index_db = "~/.local/share/agent-loop/similar.sqlite"
 
-# --- the optional fix loop (`issue-triage loop`). Nothing is written to GitHub without ISSUE_TRIAGE_ALLOW_*. ---------
+# --- the optional fix loop (`agent-loop loop`). Nothing is written to GitHub without AGENT_LOOP_ALLOW_*. ---------
 [loop]
 # {"owner/name": {"dir": "~/src/owner/name", "test": "command", "manual_merge": false}}, next to this file.
 # Private and internal repositories only: public ones are always skipped.
@@ -75,7 +75,7 @@ summary_file = ""      # one line per run; environment variables are expanded
 label = "agent-local"          # label of the loop's pull requests
 go_label = "needs-go"          # a pull request that waits for you
 legacy_review_label = ""       # an older label meaning "to be reviewed"
-signature = "Written by issue-triage"   # in commits; other commits on a pull request are never overwritten
+signature = "Written by agent-loop"   # in commits; other commits on a pull request are never overwritten
 legacy_signatures = []
 legacy_markers = []            # marks of older automatic comments
 max_code_lines = 400           # larger diffs are refused

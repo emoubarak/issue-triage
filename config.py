@@ -1,4 +1,4 @@
-"""Configuration: built-in defaults, overridden by config.toml (or the file named by ISSUE_TRIAGE_CONFIG)."""
+"""Configuration: built-in defaults, overridden by config.toml (or the file named by AGENT_LOOP_CONFIG)."""
 import json
 import os
 import tomllib
@@ -22,7 +22,7 @@ DEFAULTS = {
     "loop": {
         "repos_file": "repos.json", "never": [], "exclude_orgs": [], "exclude_repos": [], "skip_labels": [], "choices_file": "",
         "discover": False, "clone_root": "", "label": "agent-local", "go_label": "needs-go", "legacy_review_label": "",
-        "signature": "Written by issue-triage", "legacy_signatures": [], "legacy_markers": [],
+        "signature": "Written by agent-loop", "legacy_signatures": [], "legacy_markers": [],
         "max_code_lines": 400, "max_doc_lines": 100, "max_merge_lines": 200, "error_days": 3,
         "retry_cooldown_hours": 24, "retry_max_cycles": 3, "ci_watch": True,
         "waiting_alert_hour": 9,
@@ -37,22 +37,22 @@ DEFAULTS = {
         "gate": {"ready": [], "watch": []},
         "browser": {"admin_cmd": ""},
     },
-    "output": {"runs_dir": "runs", "index_db": "~/.local/share/issue-triage/similar.sqlite"},
+    "output": {"runs_dir": "runs", "index_db": "~/.local/share/agent-loop/similar.sqlite"},
 }
 
 
 def config_path():
-    """ISSUE_TRIAGE_CONFIG, else config.toml in ISSUE_TRIAGE_HOME, else in the clone (first layout) if it is there,
-    else in ~/.config/issue-triage."""
-    named = os.environ.get("ISSUE_TRIAGE_CONFIG")
+    """AGENT_LOOP_CONFIG, else config.toml in AGENT_LOOP_HOME, else in the clone (first layout) if it is there,
+    else in ~/.config/agent-loop."""
+    named = os.environ.get("AGENT_LOOP_CONFIG")
     if named:
         return Path(named)
-    home = os.environ.get("ISSUE_TRIAGE_HOME")
+    home = os.environ.get("AGENT_LOOP_HOME")
     if home:
         return Path(home).expanduser() / "config.toml"
     if (HERE / "config.toml").exists():
         return HERE / "config.toml"
-    return Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / "issue-triage" / "config.toml"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / "agent-loop" / "config.toml"
 
 
 def base_dir():
@@ -67,17 +67,17 @@ def path(value):
 
 def state_dir():
     """Where runs are kept when runs_dir is relative."""
-    home = os.environ.get("ISSUE_TRIAGE_HOME")
+    home = os.environ.get("AGENT_LOOP_HOME")
     if home:
         return Path(home).expanduser()
     if config_path().parent == HERE:
         return HERE
-    return Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "issue-triage"
+    return Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "agent-loop"
 
 
 @cache
 def load():
-    named = os.environ.get("ISSUE_TRIAGE_CONFIG")
+    named = os.environ.get("AGENT_LOOP_CONFIG")
     path = config_path()
     if named and not path.exists():
         raise SystemExit(f"configuration file not found: {path}")
@@ -99,7 +99,7 @@ def _secrets():
         return
     for line in lines:
         key, sep, value = line.strip().removeprefix("export ").partition("=")
-        if sep and key and not key.startswith(("#", "ISSUE_TRIAGE_ALLOW_")):
+        if sep and key and not key.startswith(("#", "AGENT_LOOP_ALLOW_")):
             k, v = key.strip(), value.strip().strip("\"'")
             if k.endswith("_API_KEY"):
                 os.environ[k] = v
@@ -124,7 +124,7 @@ def runs_dir():
 def clone_path(repo):
     """Local clone of "owner/name"."""
     clones = load()["clones"]
-    given = json.loads(os.environ.get("ISSUE_TRIAGE_CLONES") or "{}")   # set by the loop for its own list
+    given = json.loads(os.environ.get("AGENT_LOOP_CLONES") or "{}")   # set by the loop for its own list
     path = given.get(repo) or clones["paths"].get(repo) or os.path.join(clones["root"], *repo.split("/"))
     expanded = os.path.expanduser(path)
     if not os.path.exists(expanded) and "/" in repo:

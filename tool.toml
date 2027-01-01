@@ -1,6 +1,6 @@
-name = "issue-triage"
+name = "agent-loop"
 summary = "Judges open GitHub issues against the current code, and can fix the simple ones with a coding agent."
-command = "issue-triage"
-skill = "skills/issue-triage"
+command = "agent-loop"
+skill = "skills/agent-loop"
 approvals = false
 engine = true

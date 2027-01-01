@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The fix loop. Entry: new or changed issues of the listed private repositories are triaged and estimated. Then one
 ticket at a time: agent, checks, pull request; the review pass and the closing of already-done issues run between
-tickets. Without the ISSUE_TRIAGE_ALLOW_* variables nothing is written to GitHub.
+tickets. Without the AGENT_LOOP_ALLOW_* variables nothing is written to GitHub.
 
     run.py [--until 07:00] [--max 12]              one pass over the candidates, then a second one on transient errors
     run.py --continuous [--duration 6h] [--max-open 10]    for a timer: works until the time is up
@@ -155,7 +155,7 @@ def entry(repos, everything, say, deadline, gate):
     config.runs_dir().mkdir(parents=True, exist_ok=True)
     waiting.write_text(json.dumps(names))
     say(f"- entry: {len(names)} new or changed issue(s) to triage and estimate: {', '.join(names)}")
-    env = {**os.environ, "ISSUE_TRIAGE_CLONES": json.dumps(dirs)}
+    env = {**os.environ, "AGENT_LOOP_CLONES": json.dumps(dirs)}
 
     def launch(args):
         process = subprocess.Popen([sys.executable, *args], env=env, start_new_session=True)
@@ -186,7 +186,7 @@ def entry(repos, everything, say, deadline, gate):
 
 
 def close_done(repos, say, dry):
-    """Issues whose latest triage says closable, in the loop's repositories (ISSUE_TRIAGE_ALLOW_CLOSE)."""
+    """Issues whose latest triage says closable, in the loop's repositories (AGENT_LOOP_ALLOW_CLOSE)."""
     if dry or not writes.allowed("close"):
         return []
     everything = state.load()
@@ -461,7 +461,7 @@ def _alert_and_repair(reason, dry=False):
     if dry:
         return
     report_path = config.runs_dir() / f"loop-{date.today()}.md"
-    msg = f"[issue-triage] Loop anomaly: {reason}\nLog: {report_path}"
+    msg = f"[agent-loop] Loop anomaly: {reason}\nLog: {report_path}"
     try:
         from loop import external
         external.notify_telegram(msg)
@@ -472,13 +472,13 @@ def _alert_and_repair(reason, dry=False):
         cmd = [cmd]
     if cmd:
         argv = [os.path.expanduser(str(x)) for x in cmd]
-        prompt = (f"The automated issue-triage fix loop stopped due to an anomaly: {reason}.\n"
+        prompt = (f"The automated fix loop of agent-loop stopped due to an anomaly: {reason}.\n"
                   f"Inspect {report_path} and recent attempt reports under {config.runs_dir() / 'attempts'}, "
                   f"fix the root cause in {Path(__file__).resolve().parent.parent}, run unit tests, commit & push, "
                   f"remove {config.runs_dir() / 'loop-stopped.json'} if safe, and restart the loop service.")
         try:
             subprocess.Popen(
-                [*argv, str(Path(__file__).resolve().parent.parent), prompt, "Repair: issue-triage loop"],
+                [*argv, str(Path(__file__).resolve().parent.parent), prompt, "Repair: agent-loop"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )

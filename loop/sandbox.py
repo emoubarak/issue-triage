@@ -22,12 +22,12 @@ class Unavailable(RuntimeError):
 
 def environment(extra_dropped=()):
     env = {k: v for k, v in os.environ.items()
-           if k not in (*DROPPED, *extra_dropped) and not k.startswith(("ISSUE_TRIAGE_ALLOW_", "DASH_"))}
-    empty = Path(tempfile.gettempdir()) / f"issue-triage-no-credentials-{os.getuid()}"
+           if k not in (*DROPPED, *extra_dropped) and not k.startswith(("AGENT_LOOP_ALLOW_", "DASH_"))}
+    empty = Path(tempfile.gettempdir()) / f"agent-loop-no-credentials-{os.getuid()}"
     empty.mkdir(mode=0o700, exist_ok=True)
     config = empty / "gitconfig"
     if not config.exists():
-        config.write_text("[user]\n\tname = issue-triage agent\n\temail = agent@localhost\n")
+        config.write_text("[user]\n\tname = agent-loop\n\temail = agent@localhost\n")
     env.update(GH_CONFIG_DIR=str(empty), GIT_CONFIG_GLOBAL=str(config), GIT_TERMINAL_PROMPT="0")
     return env
 
@@ -63,5 +63,5 @@ def wrapper(mode, work, writable=(), read_only_work=False):
         path = os.path.expanduser(file)
         if os.path.exists(path):
             out += ["--ro-bind", "/dev/null", os.path.realpath(path)]
-    empty = Path(tempfile.gettempdir()) / f"issue-triage-no-credentials-{os.getuid()}"
+    empty = Path(tempfile.gettempdir()) / f"agent-loop-no-credentials-{os.getuid()}"
     return out + ["--ro-bind", str(empty), str(empty), "--chdir", work]

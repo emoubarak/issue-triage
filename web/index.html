@@ -760,7 +760,7 @@ function paintError() {
   const v = $("#view");
   v.removeAttribute("aria-busy");
   v.innerHTML = `<div class="vhead"><h2>${esc(tabTitle())}</h2></div><div class="panel"><div class="empty big" role="alert"><strong>Could not load status</strong>` +
-    `<p class="hint">${esc(LOAD_ERR || "The server did not answer.")}. Check that the issue-triage UI server is running, then retry.</p>` +
+    `<p class="hint">${esc(LOAD_ERR || "The server did not answer.")}. Check that the agent-loop UI server is running, then retry.</p>` +
     `<button type="button" class="btn pri" id="retryLoad">${si("refresh")}<span>Retry</span></button></div></div>`;
 }
 function paint() {
@@ -905,7 +905,7 @@ function paintActivity(L, PRS) {
   const head = `<div class="vhead"><h2>Activity</h2><div class="vact"><button type="button" class="btn" id="extBtn" title="Run read-only security pre-review on external PRs">${si("shield")}<span>Review external PRs</span></button></div></div>`;
   const allEmpty = !blocked.length && !PRS.length && !ext.length && !merged.length && !cands.length && !candCount;
   if (allEmpty) {
-    $("#view").innerHTML = head + `<div class="panel"><div class="empty big"><div><strong>No loop activity yet</strong><p class="hint">Open pull requests, blocked tickets and merged fixes will appear here. Start the loop from a terminal with <code>issue-triage loop</code>, or refresh status.</p></div><button type="button" class="btn" id="emptyRefresh">${si("refresh")}<span>Refresh status</span></button></div></div>`;
+    $("#view").innerHTML = head + `<div class="panel"><div class="empty big"><div><strong>No loop activity yet</strong><p class="hint">Open pull requests, blocked tickets and merged fixes will appear here. Start the loop from a terminal with <code>agent-loop loop</code>, or refresh status.</p></div><button type="button" class="btn" id="emptyRefresh">${si("refresh")}<span>Refresh status</span></button></div></div>`;
     return;
   }
   const parts = [];

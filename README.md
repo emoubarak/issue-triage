@@ -1,10 +1,10 @@
 <div align="center">
 
-# issue-triage
+# agent-loop
 
 **Evidence-based GitHub issue triage and sandboxed AI issue-to-PR loop with test proofs and multi-model fallback chains.**
 
-[![Tests](https://github.com/mahdidaemon/issue-triage/actions/workflows/tests.yml/badge.svg)](https://github.com/mahdidaemon/issue-triage/actions/workflows/tests.yml)
+[![Tests](https://github.com/mahdidaemon/agent-loop/actions/workflows/tests.yml/badge.svg)](https://github.com/mahdidaemon/agent-loop/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3a9bff)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3a9bff)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-30d158)
@@ -18,15 +18,15 @@
   <a href="#use">Use</a>
 </p>
 
-<img src="docs/demo.gif" alt="issue-triage web UI walkthrough: Activity, Projects, and Models" width="100%">
+<img src="docs/demo.gif" alt="agent-loop web UI walkthrough: Activity, Projects, and Models" width="100%">
 
 </div>
 
 ---
 
-## Why issue-triage?
+## Why agent-loop?
 
-Backlogs drift from reality, and letting an AI blindly open PRs creates noise instead of merged code. **issue-triage** solves both halves with strict, verifiable guardrails:
+Backlogs drift from reality, and letting an AI blindly open PRs creates noise instead of merged code. **agent-loop** solves both halves with strict, verifiable guardrails:
 
 1. **Read-only evidence triage**: gathers commits, diffs, symbol lookups, and open PRs for every open issue, then runs a judge + counter-argument pass before recommending closure.
 2. **Sandboxed fix-and-review loop (optional)**: fixes eligible issues inside a `bubblewrap` sandbox, proves the new test fails on base and passes on head, opens one PR per issue, and runs a 2-stage cloud review chain before merging or holding for human sign-off.
@@ -46,7 +46,7 @@ flowchart LR
 Run the offline demo first (synthetic repo, fake `gh`, canned model server):
 
 ```sh
-git clone https://github.com/mahdidaemon/issue-triage && cd issue-triage
+git clone https://github.com/mahdidaemon/agent-loop && cd agent-loop
 python3 tests/demo.py
 ```
 
@@ -54,9 +54,9 @@ Install the CLI and systemd timer:
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s "$PWD/issue-triage" ~/.local/bin/issue-triage
-issue-triage install      # writes ~/.config/issue-triage/config.toml (every GitHub write OFF by default)
-issue-triage doctor
+ln -s "$PWD/agent-loop" ~/.local/bin/agent-loop
+agent-loop install      # writes ~/.config/agent-loop/config.toml (every GitHub write OFF by default)
+agent-loop doctor
 ```
 
 <details>
@@ -89,12 +89,12 @@ Not started: 1 | Unclear or low score: 0 | Errors: 0
 - **Measured test proof**: every fix must include a test that **fails on the base commit** and **passes on the PR head**. Weakened existing tests or edits to generated files are rejected automatically.
 - **Per-repo merge modes**: set each repository to `auto-merge`, `pr-only` (holds PRs for manual release/staging with a configurable `base_branch` and `ready` label gate), or `off`.
 - **Cross-repo ticket routing (`[routes]`)**: keep private issues in one hub repository tagged by label, while triaging, estimating, fixing and opening PRs against the target repository (with anonymized public PR titles/bodies, local `pre-push` hook enforcement, and automatic closing of the hub issue after merge).
-- **External PR pre-review**: read-only security and quality review for incoming external PRs on public repositories (`issue-triage review-external`), with draft replies and notifications.
+- **External PR pre-review**: read-only security and quality review for incoming external PRs on public repositories (`agent-loop review-external`), with draft replies and notifications.
 - **Optional tooling hooks**: injects code-graph context (`graphify`), runs responsive UI verification commands, and supports read-only staging browser checks.
 
 ## Guardrails
 
-Every GitHub write is **disabled by default** and controlled by explicit environment switches (`ISSUE_TRIAGE_ALLOW_PUSH`, `ISSUE_TRIAGE_ALLOW_PR`, `ISSUE_TRIAGE_ALLOW_MERGE`, `ISSUE_TRIAGE_ALLOW_PUBLIC`).
+Every GitHub write is **disabled by default** and controlled by explicit environment switches (`AGENT_LOOP_ALLOW_PUSH`, `AGENT_LOOP_ALLOW_PR`, `AGENT_LOOP_ALLOW_MERGE`, `AGENT_LOOP_ALLOW_PUBLIC`).
 
 - **No credentials in the sandbox**: `bwrap` isolates the agent clone and strips tokens (`GH_TOKEN`, `SSH_AUTH_SOCK`, merge flags).
 - **Hard & soft merge safeguards**: PRs touching sensitive config, payment/sending code, large diffs, or `pr-only` repos are never auto-merged.
@@ -105,23 +105,23 @@ Every GitHub write is **disabled by default** and controlled by explicit environ
 
 ```sh
 ./run.sh                                          # incremental triage + queue + effort estimate (--full to re-triage all)
-issue-triage serve --demo                         # standalone web UI on synthetic data (http://127.0.0.1:8560)
-issue-triage loop-status                          # JSON state of repos, modes, chains, candidates, blocked & reviews
-issue-triage retry owner/repo#42                  # reset a blocked/rejected issue and re-queue it
-issue-triage waiting                              # tickets that wait for you (sent daily to Telegram when the list changes)
-issue-triage review-external                      # read-only review of open external PRs on public repos
+agent-loop serve --demo                         # standalone web UI on synthetic data (http://127.0.0.1:8560)
+agent-loop loop-status                          # JSON state of repos, modes, chains, candidates, blocked & reviews
+agent-loop retry owner/repo#42                  # reset a blocked/rejected issue and re-queue it
+agent-loop waiting                              # tickets that wait for you (sent daily to Telegram when the list changes)
+agent-loop review-external                      # read-only review of open external PRs on public repos
 python3 triage.py --repo owner/name 12 15         # triage specific issues
 python3 similar.py "Export fails on empty cart"   # semantic duplicate search (optional [embeddings])
 ```
 
 ## Configuration
 
-`~/.config/issue-triage/config.toml` (written by `issue-triage install`, never overwritten). Secrets go in `secrets.env` (chmod 600) or environment variables. See [docs/instance.md](docs/instance.md) for `[engine]`, `[loop]`, fallback chains, and per-repo modes.
+`~/.config/agent-loop/config.toml` (written by `agent-loop install`, never overwritten). Secrets go in `secrets.env` (chmod 600) or environment variables. See [docs/instance.md](docs/instance.md) for `[engine]`, `[loop]`, fallback chains, and per-repo modes.
 
 ## Scope
 
 - Owns read-only issue triage, sandboxed fix attempts, measured test proofs, PR review chains, and external PR pre-reviews.
-- Does not modify GitHub unless explicit write switches (`ISSUE_TRIAGE_ALLOW_*`) are enabled.
+- Does not modify GitHub unless explicit write switches (`AGENT_LOOP_ALLOW_*`) are enabled.
 
 ## Data sources
 

@@ -1,11 +1,11 @@
-# Product: Agent Loop (issue-triage web UI)
+# Product: Agent Loop (web UI)
 
 ## Surface & Mode
 - Platform: web (desktop 1440, mobile 390 / tactile 448, iframe in the hub)
 - Mode: Operate (monitoring and configuration cockpit for the CLI fix loop)
 
 ## Users & Job
-- Primary user: a solo developer running the issue-triage fix loop across many GitHub accounts and projects.
+- Primary user: a solo developer running the fix loop across many GitHub accounts and projects.
 - Core job: in one pass see what the loop is doing, retry what failed, review incoming external PRs, and change per-repo or model settings without editing config files.
 - Day-1 experience: calm empty sections that explain what will appear here, with one useful action (Refresh, or Review external PRs); nothing looks broken at zero.
 

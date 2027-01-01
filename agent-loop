@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""issue-triage: judge the open GitHub issues of your repositories against the current code, and optionally fix the ones
+"""agent-loop: judge the open GitHub issues of your repositories against the current code, and optionally fix the ones
 a coding agent can handle. GitHub writes are off by default.
 
-Config: ~/.config/issue-triage/config.toml; ISSUE_TRIAGE_HOME moves the folder, ISSUE_TRIAGE_CONFIG names the file. A
+Config: ~/.config/agent-loop/config.toml; AGENT_LOOP_HOME moves the folder, AGENT_LOOP_CONFIG names the file. A
 config.toml next to this file (first layout) still works. Every module below takes its own --help.
 """
 import argparse
@@ -16,18 +16,18 @@ import sys
 CODE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, CODE)
 
-NAME = "issue-triage"
-CONFIG_VARIABLE = "ISSUE_TRIAGE_CONFIG"
-HOME_VARIABLE = "ISSUE_TRIAGE_HOME"
+NAME = "agent-loop"
+CONFIG_VARIABLE = "AGENT_LOOP_CONFIG"
+HOME_VARIABLE = "AGENT_LOOP_HOME"
 TEMPLATE = open(os.path.join(CODE, "config.example.toml"), encoding="utf-8").read()
 # systemd user units: name -> (arguments, [Timer] lines). Only the read-only triage is scheduled; `install` enables nothing.
-UNITS: dict[str, tuple[str, tuple[str, ...]]] = {"issue-triage": ("run", ("OnCalendar=weekly", "Persistent=true"))}
+UNITS: dict[str, tuple[str, tuple[str, ...]]] = {"agent-loop": ("run", ("OnCalendar=weekly", "Persistent=true"))}
 MODULES = {
     "triage": ("triage.py", "judge the open issues of one repository"),
     "estimate": ("estimate.py", "estimate the work left"),
     "report": ("report.py", "build the review queue of a day"),
     "similar": ("similar.py", "closest existing issues (needs [embeddings])"),
-    "close": ("close.py", "close the issues judged done (dry run without the ISSUE_TRIAGE_ALLOW_ variables)"),
+    "close": ("close.py", "close the issues judged done (dry run without the AGENT_LOOP_ALLOW_ variables)"),
     "loop": ("loop/run.py", "fix issues with a coding agent, one pull request each"),
     "review": ("loop/review.py", "review and merge the pull requests of the loop"),
     "review-external": ("loop/external.py", "read-only pre-review of external pull requests on public repositories"),
@@ -35,7 +35,7 @@ MODULES = {
     "waiting": ("loop/waiting.py", "tickets that wait for you (--send: Telegram, if the list changed)"),
     "reestimate": ("loop/reestimate.py", "estimate the open issues again with today's engine"),
     "loop-status": ("loop/status.py", "state of the loop as JSON"),
-    "serve": ("loop/web.py", "standalone web UI for the issue-triage fix loop"),
+    "serve": ("loop/web.py", "standalone web UI of the fix loop"),
     "migrate-state": ("migrate_state.py", "convert the run folder of the French fork"),
 }
 
@@ -173,7 +173,7 @@ def checks():
                         loop["fix"]["sandbox"]))
     except (SystemExit, ValueError, OSError) as error:
         out.append(("failure", "config", str(error)))
-    allowed = [k for k in ("PUSH", "PR", "COMMENT", "LABEL", "CLOSE", "MERGE") if os.environ.get(f"ISSUE_TRIAGE_ALLOW_{k}") == "1"]
+    allowed = [k for k in ("PUSH", "PR", "COMMENT", "LABEL", "CLOSE", "MERGE") if os.environ.get(f"AGENT_LOOP_ALLOW_{k}") == "1"]
     out.append(("ok", "GitHub writes", ", ".join(allowed).lower() or "all off"))
     return out
 

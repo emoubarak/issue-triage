@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/demo.png and docs/demo.gif against `issue-triage serve --demo`.
+"""Regenerate docs/demo.png and docs/demo.gif against `agent-loop serve --demo`.
 
     python3 demo/shot.py
 """
@@ -43,7 +43,7 @@ def main():
         [sys.executable, str(ROOT / "loop" / "web.py"), "--demo", "--host", "127.0.0.1", "--port", str(port)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    tmp = Path(tempfile.mkdtemp(prefix="issue-triage-shots-"))
+    tmp = Path(tempfile.mkdtemp(prefix="agent-loop-shots-"))
     try:
         base = f"http://127.0.0.1:{port}/"
         for _ in range(50):

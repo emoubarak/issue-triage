@@ -3,7 +3,7 @@
 
 Never executes contributor code locally and never auto-merges: reads the diff, the base tree and GitHub CI check
 results, asks the configured review chain, and writes a decision card to <runs_dir>/external-prs.json (shown in the
-dashboard). Nothing is posted to GitHub unless `external_pr_review` is set to "comment" and ISSUE_TRIAGE_ALLOW_COMMENT=1.
+dashboard). Nothing is posted to GitHub unless `external_pr_review` is set to "comment" and AGENT_LOOP_ALLOW_COMMENT=1.
 
     external.py [--dry] [--repo owner/name]
 """
@@ -170,7 +170,7 @@ def review_one(repo, cfg, pr, dry=False, say=print):
         "posted": False,
     }
     if not dry and mode() == "comment" and writes.allowed("comment"):
-        body = (f"<!-- issue-triage external-review -->\n"
+        body = (f"<!-- agent-loop external-review -->\n"
                 f"**Automated pre-review ({rec['reviewer']}): `{rec['verdict']}`**\n\n"
                 f"{rec['summary']}\n" + "".join(f"- {f}\n" for f in rec["findings"]))
         writes.comment_pr_public(url, body)

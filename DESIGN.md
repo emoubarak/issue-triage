@@ -1,5 +1,5 @@
 ---
-name: issue-triage
+name: agent-loop
 mode: operate
 colors:
   bg-rail: { light: "#f5f5f5", dark: "#050505" }
@@ -31,7 +31,7 @@ radii:
 icons: "inline Lucide-style SVG, 1.6px stroke, 14/16px, currentColor"
 ---
 
-# Design System: issue-triage (Agent Loop)
+# Design System: Agent Loop
 
 ## North Star
 A calm monitoring workbench: neutral chrome and dense scannable rows on an Open Canvas, with color only where a real state lives (merged, failed, blocked, CI, review verdict, retry).

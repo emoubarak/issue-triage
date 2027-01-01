@@ -91,7 +91,7 @@ class BusyLockCloudFallbackTest(unittest.TestCase):
                 seen.append((f"{e['repo']}#{e['n']}", skip_local))
                 return {"status": "pr", "pr": "https://github.com/acme/shop/pull/1"}, None
 
-            with mock.patch.dict(os.environ, {"ISSUE_TRIAGE_CONFIG": str(cfg), "ISSUE_TRIAGE_HOME": str(tmp)}):
+            with mock.patch.dict(os.environ, {"AGENT_LOOP_CONFIG": str(cfg), "AGENT_LOOP_HOME": str(tmp)}):
                 config.load.cache_clear()
                 try:
                     with open(tmp / "weekly.lock", "a") as held:
@@ -139,7 +139,7 @@ class BusyLockCloudFallbackTest(unittest.TestCase):
                 (out / "report.json").write_text(json.dumps({"model": entry["raw"], "status": "done"}))
                 (out / "diff.patch").write_text("")
 
-            with mock.patch.dict(os.environ, {"ISSUE_TRIAGE_CONFIG": str(cfg), "ISSUE_TRIAGE_HOME": str(tmp)}):
+            with mock.patch.dict(os.environ, {"AGENT_LOOP_CONFIG": str(cfg), "AGENT_LOOP_HOME": str(tmp)}):
                 config.load.cache_clear()
                 try:
                     with mock.patch.object(agent, "_runner", side_effect=fake_runner), \

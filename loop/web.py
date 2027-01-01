@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Standalone web UI for issue-triage (Agent Loop). Python standard library only.
+"""Standalone web UI of agent-loop. Python standard library only.
 
-    issue-triage serve [--host 127.0.0.1] [--port 8560] [--demo]
+    agent-loop serve [--host 127.0.0.1] [--port 8560] [--demo]
 """
 import argparse
 import json
@@ -395,14 +395,14 @@ class Handler(BaseHTTPRequestHandler):
 
 def main(argv=None):
     global DEMO
-    ap = argparse.ArgumentParser(description="Standalone web UI for issue-triage")
-    ap.add_argument("--host", default=os.environ.get("ISSUE_TRIAGE_HOST", "127.0.0.1"))
-    ap.add_argument("--port", type=int, default=int(os.environ.get("ISSUE_TRIAGE_PORT", "8560")))
+    ap = argparse.ArgumentParser(description="Standalone web UI for agent-loop")
+    ap.add_argument("--host", default=os.environ.get("AGENT_LOOP_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("AGENT_LOOP_PORT", "8560")))
     ap.add_argument("--demo", action="store_true", help="Serve synthetic demo data without touching GitHub or config")
     args = ap.parse_args(argv)
     DEMO = args.demo
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"issue-triage UI on http://{args.host}:{args.port}/{' (demo)' if DEMO else ''}", flush=True)
+    print(f"agent-loop UI on http://{args.host}:{args.port}/{' (demo)' if DEMO else ''}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

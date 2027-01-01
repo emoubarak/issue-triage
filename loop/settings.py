@@ -12,7 +12,8 @@ import config
 import retry
 import writes
 
-ENGINE_REPO = "emoubarak/issue-triage"
+# every name this repository has had: a clone or a repository list may still use an old one
+ENGINE_REPOS = {"mahdidaemon/agent-loop", "mahdidaemon/issue-triage", "emoubarak/issue-triage"}
 
 
 def loop():
@@ -28,7 +29,7 @@ def workdir():
 
 def never():
     """Listed by the owner, plus this engine itself: the loop must not merge changes to its own safeguards."""
-    out = {r.lower() for r in loop()["never"]} | {ENGINE_REPO}
+    out = {r.lower() for r in loop()["never"]} | ENGINE_REPOS
     remote = retry.sh(["git", "-C", str(config.HERE), "remote", "get-url", "origin"])
     m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?\s*$", remote)
     return out | ({m.group(1).lower()} if m else set())

@@ -2,7 +2,7 @@
 the comments) says merge / changes / human; doubts and tripped safeguards go to a second reviewer who says merge /
 changes / abandon. Both reviewers are engines of the owner ([loop.review]); without them nothing is judged, and without a
 second one every doubt is left to a human. Merge is squash, pinned to the reviewed commit, on private repositories only,
-and only with ISSUE_TRIAGE_ALLOW_MERGE=1. A pull request whose merge would send, pay or publish something is never
+and only with AGENT_LOOP_ALLOW_MERGE=1. A pull request whose merge would send, pay or publish something is never
 merged: it gets the go label and waits for its owner.
 
     review.py [--dry] [--redo] [pull request URL ...]
@@ -25,7 +25,9 @@ import retry  # noqa: E402
 import writes  # noqa: E402
 from loop import chain, checks, sandbox, settings, state  # noqa: E402
 
-MARK = "<!-- issue-triage review -->"
+MARK = "<!-- agent-loop review -->"
+# written before the repository was renamed (2027-01-01): pull requests and comments on GitHub still carry them
+OLD_MARK, OLD_SIGNATURE = "<!-- issue-triage review -->", "Written by issue-triage"
 TRIES_MAX = 2        # failed reviews of the same head before escalating (usage limits do not count)
 RETRY_AFTER = 3600
 ALERT_AFTER = 2 * 3600   # no review succeeded for this long while the reviewer is limited: alert once
@@ -186,7 +188,7 @@ def maybe_alert(waiting=0, now=None):
         if not prolonged:
             return False
         prs = int(waiting or h.get("limit_prs") or 0)
-        msg = (f"[issue-triage] Reviewer usage limit until "
+        msg = (f"[agent-loop] Reviewer usage limit until "
                f"{datetime.fromtimestamp(until).isoformat(timespec='minutes')} "
                f"({(until - now) / 3600:.1f} h): {h.get('limit_message', '')[:200]}")
         if prs:
@@ -269,11 +271,11 @@ def labelled(view, name):
 
 
 def signatures():
-    return [settings.loop()["signature"], *settings.loop()["legacy_signatures"]]
+    return [settings.loop()["signature"], OLD_SIGNATURE, *settings.loop()["legacy_signatures"]]
 
 
 def marks():
-    return [MARK, *settings.loop()["legacy_markers"]]
+    return [MARK, OLD_MARK, *settings.loop()["legacy_markers"]]
 
 
 def foreign_commits(view):

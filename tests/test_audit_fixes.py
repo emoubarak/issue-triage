@@ -25,8 +25,8 @@ class AuditFixesTest(unittest.TestCase):
             '[loop]\nskip_labels = ["content", "local-inference"]\nstatus_labels = true\n'
         )
         self.env = mock.patch.dict(os.environ, {
-            "ISSUE_TRIAGE_CONFIG": str(self.cfg),
-            "ISSUE_TRIAGE_HOME": self.tmp.name,
+            "AGENT_LOOP_CONFIG": str(self.cfg),
+            "AGENT_LOOP_HOME": self.tmp.name,
         })
         self.env.start()
         self.addCleanup(self.env.stop)

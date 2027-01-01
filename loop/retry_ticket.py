@@ -34,7 +34,7 @@ def reset_tickets(keys):
 def main(argv=None):
     keys = [a.strip() for a in (argv if argv is not None else sys.argv[1:]) if "#" in a]
     if not keys:
-        sys.exit("usage: issue-triage retry owner/repo#n [...]")
+        sys.exit("usage: agent-loop retry owner/repo#n [...]")
     done = reset_tickets(keys)
     print(f"reset {len(done)} ticket(s): {', '.join(done) if done else 'none (not in loop-state)'}")
 

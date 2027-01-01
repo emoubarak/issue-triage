@@ -88,7 +88,7 @@ class Adapters(unittest.TestCase):
 
     def test_low_ram_stops_a_ticket_only_when_it_lasts(self):
         self.assertEqual(self.gate("watch", card={"ram": 1})[0], 0)
-        mark = self.dir / "issue-triage-ram-low"
+        mark = self.dir / "agent-loop-ram-low"
         since, now = (float(x) for x in mark.read_text().split())
         mark.write_text(f"{since - 20} {now}")
         self.assertEqual(self.gate("watch", card={"ram": 1})[0], 1)

@@ -72,12 +72,12 @@ def collect(repos):
 
 
 def message(items, new=()):
-    lines = [f"[issue-triage] {len(items)} ticket(s) wait for you"]
+    lines = [f"[agent-loop] {len(items)} ticket(s) wait for you"]
     ordered = sorted(items, key=lambda i: i[0] not in new)      # the new ones are never the ones cut off
     for shown, (key, url, reason) in enumerate(ordered):
         line = f"\n{'NEW ' if key in new else ''}{key}: {reason}\n{url}"
         if len("\n".join(lines)) + len(line) > LIMIT:
-            lines.append(f"\n+{len(items) - shown} more: issue-triage waiting")
+            lines.append(f"\n+{len(items) - shown} more: agent-loop waiting")
             break
         lines.append(line)
     return "\n".join(lines)

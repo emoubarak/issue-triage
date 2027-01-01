@@ -275,7 +275,7 @@ test("Empty dataset shows the Day-1 state with CLI hint and a refresh action", a
   await tick();
   const v = p.d.querySelector("#view").textContent;
   assert.match(v, /No loop activity yet/);
-  assert.match(v, /issue-triage loop/);
+  assert.match(v, /agent-loop loop/);
   assert.ok(p.d.querySelector("#emptyRefresh"));
   assert.match(p.d.querySelector("#stats").textContent, /Cloud runs today/);
 });

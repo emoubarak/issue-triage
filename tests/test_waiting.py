@@ -63,7 +63,7 @@ class WaitingTest(unittest.TestCase):
         text = waiting.message(items, {"o/app#59"})
         self.assertLess(len(text), 3800)
         self.assertIn("NEW o/app#59", text)
-        self.assertIn("more: issue-triage waiting", text)
+        self.assertIn("more: agent-loop waiting", text)
 
     def test_retry_count_survives_a_pull_request(self):
         old = (datetime.now() - timedelta(hours=200)).isoformat(timespec="minutes")
