@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402
+import engine  # noqa: E402
 from loop import chain, external, review, settings, state, tools  # noqa: E402
 
 
@@ -58,13 +59,30 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertNotIn("Bash", fix[fix.index("--tools") + 1])
         self.assertEqual(chain.reviewer_spec(entry)["command"][1:], ["claude-sonnet-5-6", "high"])
 
-    def test_a_model_does_not_review_its_own_fix(self):
+    def test_a_model_reviews_its_own_fix_only_after_every_other_one(self):
         names = lambda entries: [chain.entry_name(e) for e in entries]   # noqa: E731
-        both = chain.parse("opencode-go/muse-ember-1.1#high, grok:grok-4.7:high")
-        self.assertEqual(names(chain.without_author(both, "grok:grok-4.7")), ["opencode-go/muse-ember-1.1#high"])
-        self.assertEqual(names(chain.without_author(both, "opencode-go/muse-ember-1.1")), ["grok:grok-4.7"])
-        self.assertEqual(chain.without_author(both, None), both)
-        self.assertEqual(chain.without_author(both[1:], "grok:grok-4.7"), both[1:])
+        muse, grok, sonnet = "opencode-go/muse-ember-1.1#high", "grok:grok-4.7", "claude:claude-sonnet-5-6"
+        entries = chain.parse(f"{muse}, {grok}:high, {sonnet}:high")
+        self.assertEqual(names(chain.author_last(entries, sonnet)), [muse, grok, sonnet])
+        self.assertEqual(names(chain.author_last(entries, grok)), [muse, sonnet, grok])
+        self.assertEqual(names(chain.author_last(entries, "opencode-go/muse-ember-1.1")), [grok, sonnet, muse])
+        self.assertEqual(chain.author_last(entries, None), entries)
+        self.assertEqual(chain.author_last(entries[1:2], grok), entries[1:2])
+
+    def test_the_author_still_reviews_when_the_others_are_out_of_quota(self):
+        entries = chain.author_last(chain.parse("grok:grok-4.7:high, claude:claude-sonnet-5-6:high"),
+                                    "claude:claude-sonnet-5-6")
+        asked = []
+
+        def ask(spec, *_, **__):
+            asked.append(spec["name"])
+            if spec["name"].startswith("grok:"):
+                raise engine.EngineError("API error (status 402 Payment Required): usage balance exhausted", limit=True)
+            return "{}"
+        with mock.patch.object(engine, "ask", ask):
+            _, who = review.ask_reviewer(chain.chain_to_reviewer(entries), "s", "m", ("merge",), str(self.home), True)
+        self.assertEqual(asked, ["grok:grok-4.7", "claude:claude-sonnet-5-6"])
+        self.assertEqual(who, "claude:claude-sonnet-5-6")
 
     def test_codex_and_grok_entries_read_for_a_review_and_write_for_a_fix(self):
         for name in ("codex:gpt-6.2-sol", "grok:grok-4.7"):

@@ -99,10 +99,10 @@ def entry_name(entry):
     return model if kind == "opencode" else f"{kind}:{model}" if kind in ("claude", "codex", "grok", "agy") else ""
 
 
-def without_author(entries, model):
-    """A model does not review its own fix. The chain stays whole when it has nobody else."""
+def author_last(entries, model):
+    """A model reviews its own fix only when no other model of the chain answers: its entries go last."""
     author = str(model or "").partition("#")[0]
-    return [e for e in entries if not author or entry_name(e).partition("#")[0] != author] or entries
+    return sorted(entries, key=lambda e: bool(author) and entry_name(e).partition("#")[0] == author)
 
 
 def review_chains(repo=None):

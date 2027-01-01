@@ -652,7 +652,7 @@ def review_pr(repos, repo, url, dry=False, say=print, redo=False):
     everything = state.load()
     key, n = ticket_of(url, view.get("headRefName"), everything)
     ticket_record = everything.get(key) if key else None
-    c_first, c_second = (chain.without_author(c, (ticket_record or {}).get("model")) for c in chain.review_chains(repo))
+    c_first, c_second = (chain.author_last(c, (ticket_record or {}).get("model")) for c in chain.review_chains(repo))
     if spec := chain.chain_to_reviewer(c_first):
         reviewers["first"] = spec
     if spec := chain.chain_to_reviewer(c_second):
