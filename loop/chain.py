@@ -2,7 +2,7 @@
 
 Entry syntax (comma-separated, same convention as agentdesk's DASH_AGENT_CHAIN, plus `local`):
     local[:<model>]                      configured local runner ([loop.fix])
-    agy[:<model>[:<thinking>]]           Antigravity CLI (`agy`)
+    agy[:<model>[:<thinking>]]           Antigravity CLI (`agy`), Google login, file tools only
     claude:<model>[:<effort>]            Claude Code CLI (`claude -p`), file tools only
     codex:<model>[:<effort>]             OpenAI Codex CLI (`codex exec`), ChatGPT login, sandboxed shell
     grok:<model>[:<effort>]              Grok Build CLI (`grok -p`), Grok or X login, sandboxed
@@ -11,7 +11,6 @@ Entry syntax (comma-separated, same convention as agentdesk's DASH_AGENT_CHAIN, 
 
 Chains are read live from the choices file (`ui.loop`) when present, falling back to `[loop]` in config.toml.
 """
-import json
 import os
 import re
 import shutil
@@ -101,8 +100,12 @@ def entry_name(entry):
 
 def author_last(entries, model):
     """A model reviews its own fix only when no other model of the chain answers: its entries go last."""
-    author = str(model or "").partition("#")[0]
-    return sorted(entries, key=lambda e: bool(author) and entry_name(e).partition("#")[0] == author)
+    def base(name):     # without the reasoning level: agy writes it at the end of the model name
+        name = str(name or "").partition("#")[0]
+        return re.sub(r"-(low|medium|high|xhigh)$", "", name) if name.startswith("agy:") else name
+
+    author = base(model)
+    return sorted(entries, key=lambda e: bool(author) and base(entry_name(e)) == author)
 
 
 def review_chains(repo=None):
@@ -187,18 +190,13 @@ def _opencode_bin():
     return os.environ.get("OPENCODE") or (str(local) if local.exists() else shutil.which("opencode") or "opencode")
 
 
-def _agy_bin():
-    local = Path.home() / ".local/bin/agy"
-    return os.environ.get("AGY") or (str(local) if local.exists() else shutil.which("agy") or "agy")
-
-
 def _claude_bin():
     local = Path.home() / ".local/bin/claude"
     return os.environ.get("CLAUDE") or (str(local) if local.exists() else shutil.which("claude") or "claude")
 
 
 def _agent_spec(mode, entry):
-    """Codex and Grok: one adapter each, for both roles, that brings its own sandbox."""
+    """Codex, Grok and agy: one adapter each, for both roles, that confines the model itself."""
     command = [str(HERE / "adapters" / f"{entry['kind']}_agent.py"), mode, entry["model"]]
     return {"type": "command", "command": command + ([entry["thinking"]] if entry.get("thinking") else []),
             "name": f"{entry['kind']}:{entry['model']}"}
@@ -222,16 +220,8 @@ def reviewer_spec(entry):
             "command": [str(HERE / "adapters" / "claude_reviewer.py"), model, *([thinking] if thinking else [])],
             "name": f"claude:{model}",
         }
-    if kind in ("codex", "grok") and model:
+    if kind in ("codex", "grok", "agy") and model:
         return _agent_spec("review", entry)
-    if kind == "agy" and model:
-        adapter = str(HERE / "adapters" / "agy_reviewer.py")
-        full = f"{model}-{entry['thinking']}" if entry.get("thinking") and not model.endswith(f"-{entry['thinking']}") else model
-        return {
-            "type": "command",
-            "command": [adapter, full],
-            "name": f"agy:{full}",
-        }
     return None
 
 
@@ -270,16 +260,5 @@ def fix_command_spec(entry, workdir):
     if kind in ("codex", "grok") and model:
         return _agent_spec("fix", entry)
     if kind == "agy":
-        cmd = [_agy_bin(), "-p", "{prompt}", "--output-format", "text",
-               "--dangerously-skip-permissions", "--disable-slash-commands",
-               "--settings", json.dumps({"trustedWorkspaces": [os.path.realpath(workdir)]})]
-        if model:
-            cmd += ["--model", model]
-        if entry.get("thinking"):
-            cmd += ["--effort", entry["thinking"]]
-        return {
-            "type": "command",
-            "command": cmd,
-            "name": f"agy:{model or 'default'}",
-        }
+        return _agent_spec("fix", {**entry, "model": model or "default"})
     return None

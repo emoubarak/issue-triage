@@ -7,7 +7,7 @@ them: copy one, or name it in your configuration. Each reads its settings from i
 |---|---|---|
 | `opencode_reviewer.py PROVIDER/MODEL` | `[loop.review]` | [OpenCode](https://opencode.ai) |
 | `claude_reviewer.py MODEL [EFFORT]` | `[loop.review]` | [Claude Code](https://claude.com/claude-code), logged in |
-| `agy_reviewer.py MODEL` | `[loop.review]` | Antigravity's `agy` command (experimental: not yet tried on a real pull request) |
+| `agy_agent.py review\|fix MODEL [EFFORT]` | `[loop.review]`, chains | Antigravity's `agy` command, logged in; no shell, files of the current folder only |
 | `gpu_gate.py ready` and `gpu_gate.py watch` | `[loop.gate]` | [llama-swap](https://github.com/mostlygeek/llama-swap); optional `egpu` from [local-inference](https://github.com/mahdidaemon/local-inference) |
 | `gpu_if_local.py WRAPPER ::: COMMAND` | your scheduler | runs the GPU wrapper only when the Triage chain starts on the local model |
 | `routines_paused.py TASK` | `[loop] pause_command` | [routines](https://github.com/mahdidaemon/routines) |

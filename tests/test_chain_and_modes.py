@@ -68,6 +68,8 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertEqual(names(chain.author_last(entries, "opencode-go/muse-ember-1.1")), [grok, sonnet, muse])
         self.assertEqual(chain.author_last(entries, None), entries)
         self.assertEqual(chain.author_last(entries[1:2], grok), entries[1:2])
+        gemini = chain.parse("agy:gemini-4-carbon-high, claude:claude-sonnet-5-6:high")
+        self.assertEqual(names(chain.author_last(gemini, "agy:gemini-4-carbon-medium")), [sonnet, "agy:gemini-4-carbon-high"])
 
     def test_the_author_still_reviews_when_the_others_are_out_of_quota(self):
         entries = chain.author_last(chain.parse("grok:grok-4.7:high, claude:claude-sonnet-5-6:high"),
@@ -84,8 +86,8 @@ class ChainAndModesTests(unittest.TestCase):
         self.assertEqual(asked, ["grok:grok-4.7", "claude:claude-sonnet-5-6"])
         self.assertEqual(who, "claude:claude-sonnet-5-6")
 
-    def test_codex_and_grok_entries_read_for_a_review_and_write_for_a_fix(self):
-        for name in ("codex:gpt-6.2-sol", "grok:grok-4.7"):
+    def test_codex_grok_and_agy_entries_read_for_a_review_and_write_for_a_fix(self):
+        for name in ("codex:gpt-6.2-sol", "grok:grok-4.7", "agy:gemini-4-carbon"):
             entry, = chain.parse(name + ":medium")
             self.assertTrue(chain.ENTRY_RX.match(entry["raw"]))
             self.assertEqual(chain.entry_name(entry), name)

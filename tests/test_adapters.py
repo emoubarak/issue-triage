@@ -151,17 +151,41 @@ print("allow all" if "--always-approve" in sys.argv else "ask", open(sys.argv[sy
         code, said = self.run_("grok_agent.py", "review", "m", **{**env, "GROK": out})
         self.assertEqual((code, said.startswith("model unavailable")), (1, True))
 
-    def test_agy_reviewer(self):
+    def test_agy_agent(self):
         fake = self.program("agy", '''#!/usr/bin/env python3
-import json, sys
-denied = json.loads(sys.argv[sys.argv.index("--settings") + 1])["permissions"]["deny"]
-assert "command(*)" in denied and "write_file(*)" in denied
+import json, os, sys
+options = json.loads(sys.argv[sys.argv.index("--settings") + 1])
+assert "command(*)" in options["permissions"]["deny"] and "--add-dir" not in sys.argv
+assert options["trustedWorkspaces"] == [os.getcwd()] and os.path.exists(".agents/hooks.json")
 text = json.loads(sys.stdin.read())["message"]["content"]
-print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": text}}))
+print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": text.splitlines()[0]}}))
 ''')
-        self.assertEqual(self.run_("agy_reviewer.py", "m", given="merge", AGY=fake), (0, "merge\n"))
-        failed = self.program("failed", "#!/bin/sh\nexit 3\n")
-        self.assertEqual(self.run_("agy_reviewer.py", "m", AGY=failed)[0], 1)
+        for mode in ("review", "fix"):
+            self.assertEqual(self.run_("agy_agent.py", mode, "m", given="merge", AGY=fake), (0, "merge\n"))
+        self.assertFalse((self.dir / ".agents").exists())
+        failed = self.program("failed", "#!/bin/sh\necho 'Error: authentication required.' >&2\nexit 1\n")
+        code, said = self.run_("agy_agent.py", "review", "m", AGY=failed)
+        self.assertEqual((code, said.startswith("model unavailable")), (1, True))
+
+    def test_agy_guard_keeps_the_tools_in_the_folder(self):
+        root = self.dir / "repo"
+        root.mkdir()
+        (self.dir / "secret").write_text("x")
+        (root / "link").symlink_to(self.dir / "secret")
+
+        def allowed(mode, name, path):
+            call = json.dumps({"toolCall": {"name": name, "args": {"Path": str(path)}}})
+            code, said = self.run_("agy_agent.py", "guard", mode, str(root), given=call)
+            return code == 0 and "decision" not in json.loads(said)
+
+        self.assertTrue(allowed("review", "read_file", root / "a.py"))
+        self.assertTrue(allowed("fix", "edit_file", root / "a.py"))
+        for refused in (("review", "write_file", root / "a.py"), ("fix", "run_command", root),
+                        ("fix", "read_file", self.dir / "secret"), ("fix", "read_file", root / "link"),
+                        ("fix", "write_file", root / "../secret"), ("fix", "write_file", root / ".git/hooks/pre-commit")):
+            self.assertFalse(allowed(*refused), refused)
+        code, said = self.run_("agy_agent.py", "guard", "fix", str(root), given="not json")
+        self.assertEqual((code, json.loads(said)["decision"]), (0, "deny"))
 
 
 if __name__ == "__main__":
