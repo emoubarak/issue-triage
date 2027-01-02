@@ -315,6 +315,33 @@ class Review(World):
         self.assertNotIn(("pr", "merge"), self.written())
         self.assertEqual(state.load()["acme/shop#1"]["status"], "changes")
 
+    def test_something_not_found_but_measured_by_a_test_does_not_forbid_it(self):
+        shown = [{"item": "api.x", "found": False, "where": "?", "proved_by": "tests/test_calc.py::T::test_add"}]
+        self.opened(self.reviewer(checks=shown))
+        self.allow("comment", "merge")
+        self.passes()
+        self.assertEqual(state.load()["acme/shop#1"]["status"], "merged")
+
+    def test_a_test_that_did_not_fail_without_the_fix_confirms_nothing(self):
+        claimed = [{"item": "api.x", "found": False, "where": "?", "proved_by": "test_in_a_browser_that_was_skipped"}]
+        self.opened(self.reviewer(checks=claimed), self.reviewer(checks=claimed))
+        self.allow("comment", "merge")
+        self.passes()
+        self.assertNotIn(("pr", "merge"), self.written())
+        self.assertEqual(state.load()["acme/shop#1"]["status"], "changes")
+
+    def test_proved_needs_a_measured_proof_and_the_exact_test(self):
+        def proved(name, green=True, **proof):
+            full = {"ok": True, "measured": True, "failing": ["test_a (m.T.test_a)", "t/x.py::T::test_b", "opens the page"]}
+            return review.proved({"proved_by": name}, {"green": green, "proof": {**full, **proof}})
+        for name in ("test_a", "t/m.py::T::test_a", "test_a (m.T.test_a)", "test_b", "opens the page"):
+            self.assertTrue(proved(name), name)
+        for name in ("", "test_", "opens", "test_c"):
+            self.assertFalse(proved(name), name)
+        self.assertFalse(proved("test_a", green=False))
+        self.assertFalse(proved("test_a", measured=False))
+        self.assertFalse(review.proved({"proved_by": "test_a"}, None))
+
     def test_a_hard_ticket_goes_straight_to_the_final_review(self):
         self.opened(self.reviewer(verdict="changes"), self.reviewer())
         f = config.runs_dir() / "effort-2026-01-01.jsonl"

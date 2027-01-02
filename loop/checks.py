@@ -268,7 +268,8 @@ def compare_base(d, rev, diff, test):
 
 
 def proof(repo, d, rev, diff, test):
-    """The diff's test files alone, on the base: the command must fail there. {"ok", "measured", "detail"}."""
+    """The diff's test files alone, on the base: the command must fail there. {"ok", "measured", "detail"}, and
+    "failing": the names of the tests that fail there, so that ran."""
     parts = blocks(diff)
     tests = "".join(b for c, b in parts if TEST.search(c))
     others = [c for c, _ in parts if not TEST.search(c)]
@@ -278,7 +279,7 @@ def proof(repo, d, rev, diff, test):
         return {"ok": False, "detail": "no test added or changed: nothing checks the fix"}
     if not others:
         return {"ok": True, "measured": False, "detail": "tests only: nothing to prove"}
-    code, out = replay(d, rev, tests, test)
+    code, out = replay(d, rev, tests, test, full=True)
     if code is None:
         return {"ok": True, "measured": False, "detail": f"tests cannot be replayed alone on the base ({out[-150:]})"}
     if code == 0:
@@ -291,13 +292,14 @@ def proof(repo, d, rev, diff, test):
         a, b = failures(with_tests), failures(alone)
         if a and b:
             if new := sorted(a - b):
-                return {"ok": True, "measured": True, "output": out[-800:], "detail": "the test fails without the fix "
+                return {"ok": True, "measured": True, "output": out[-800:], "failing": new,
+                        "detail": "the test fails without the fix "
                         f"on an already red base: {len(new)} more failure(s), " + ", ".join(new)[:300]}
             return {"ok": False, "output": out[-800:], "detail": f"the test also passes without the fix (base "
                     f"{rev[:8]} already red: same {len(b)} failure(s) with and without the new tests)"}
         return {"ok": True, "measured": False, "output": out[-800:],
                 "detail": "the base already fails without the new tests: the failure cannot be attributed to them"}
-    return {"ok": True, "measured": True, "output": out[-800:],
+    return {"ok": True, "measured": True, "output": out[-800:], "failing": sorted(failures(out)),
             "detail": f"the test fails without the fix (code {code} on base {rev[:8]}) and passes with it"}
 
 
