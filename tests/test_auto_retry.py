@@ -98,6 +98,27 @@ class AutoRetryTest(unittest.TestCase):
         self.assertIn("needs-human", m_comment.call_args[0][2])
         self.assertFalse(state.to_try(state.load()["o/app#9"]))
 
+    def test_an_issue_from_someone_else_is_not_a_failure(self):
+        """Never counted, never escalated on a public tracker; looked at again in case the owner labels it."""
+        old = (datetime.now() - timedelta(hours=200)).isoformat(timespec="minutes")
+        state.save("o/app#9", {"status": "rejected", "auto_retries": 2, "when": old, "reasons": ["by an older version"]})
+        e = {"repo": "o/app", "n": 9, "title": "Fix widget", "difficulty": 2}
+        issue = json.dumps({"title": "t", "body": "b", "state": "OPEN", "createdAt": "2027-01-02T07:59:17Z"})
+        with mock.patch("retry.sh", return_value=issue), \
+             mock.patch("loop.settings.public_issue_trusted", return_value=False), \
+             mock.patch("writes.issue_labels") as m_labels, \
+             mock.patch("writes.issue_comment") as m_comment:
+            r, _ = loop_run.handle({"o/app": {"dir": self.tmp.name, "private": False}}, e, mock.Mock(dry=False),
+                                   mock.Mock(), continuous=True)
+
+        self.assertEqual(r["status"], "untrusted")
+        self.assertNotIn("escalated", r)
+        m_comment.assert_not_called()
+        self.assertFalse([c for c in m_labels.call_args_list if "needs-human" in c.kwargs.get("add", ())])
+        self.assertIsNone(state.next_retry_at(r))
+        self.assertFalse(state.to_try(r))
+        self.assertTrue(state.to_try({**r, "when": old}))
+
 
 if __name__ == "__main__":
     unittest.main()

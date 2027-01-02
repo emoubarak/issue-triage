@@ -213,7 +213,7 @@ def ticket(repos, e, dry=False, prev=None, merge_docs=True, gate=None, skip_loca
             return {"status": "already_closed", "version": state.VERSION}
         if not cross_repo and is_public and not settings.public_issue_trusted(issue_repo, n):
             _set_issue_tag(issue_repo, n, dry, remove=("agent-wip",))
-            return {**res, "status": "rejected",
+            return {"status": "untrusted", "version": state.VERSION,      # nothing was tried: not a failure to count
                     "reasons": ["public repository issue not authored or labelled ready/agent-ok by owner"]}
         git(d, "fetch", "-q", "origin")
         if found := checks.generated(d, base_ref, e.get("files") or []):

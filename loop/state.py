@@ -163,6 +163,12 @@ def to_try(prev):
     if not prev:
         return True
     status = prev.get("status")
+    if status == "untrusted":   # someone else's issue: look again after the cooldown, the owner may have labelled it
+        try:
+            seen = datetime.fromisoformat(str(prev.get("when"))).timestamp()
+        except ValueError:
+            return True
+        return seen + float(settings.loop().get("retry_cooldown_hours") or 24) * 3600 <= time.time()
     if status == "ready":       # a diff waiting for the write switches
         return all(writes.allowed(k) for k in ("push", "pr", "label"))
     if status == "changes":
